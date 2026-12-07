@@ -1,0 +1,942 @@
+'use strict';
+/* 본초 땡시 – 플래시카드 · 30초 시험 */
+
+const HERBS = window.HERBS;
+const CHAPTERS = window.CHAPTERS;
+const HERB_BY_ID = Object.fromEntries(HERBS.map((h) => [h.id, h]));
+const BUILTIN = window.BUILTIN_PHOTOS || {};
+
+/* ---------------- 유틸 ---------------- */
+const $app = document.getElementById('app');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const shuffle = (arr) => { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const norm = (s) => String(s || '').normalize('NFC').replace(/[\s()（）·,.\-_/]/g, '');
+function toast(msg, ms = 1800) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms);
+}
+function h(html) { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstElementChild; }
+
+const hanjaText = (herb) => herb.hanja.join(', ');
+const korText = (herb) => herb.kor.join(', ');
+const originLabel = (herb) => (herb.originKind === '동물' ? '기원동물' : herb.originKind === '광물' ? '기원' : '기원식물');
+const originText = (herb) => herb.origins.map((o) => (o.alts.length ? `${o.name}(${o.alts.join(', ')})` : o.name)).join(', ');
+
+/* ---------------- 저장 (진행 기록) ---------------- */
+const STORE_KEY = 'bonchou.v1';
+const DEFAULT_STATE = {
+  wrong: {},          // herbId -> 추가한 시각
+  bookmarks: {},      // scopeKey -> { index, deck, order, at }
+  stats: {},          // herbId -> { c, w }
+  settings: { strictTimeout: true, autoWrong: true, timeLimit: 30 },
+};
+let S = load();
+function load() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+    if (!raw) return structuredClone(DEFAULT_STATE);
+    return { ...structuredClone(DEFAULT_STATE), ...raw, settings: { ...DEFAULT_STATE.settings, ...(raw.settings || {}) } };
+  } catch { return structuredClone(DEFAULT_STATE); }
+}
+function save() { localStorage.setItem(STORE_KEY, JSON.stringify(S)); }
+function setWrong(id, on) { if (on) S.wrong[id] = Date.now(); else delete S.wrong[id]; save(); }
+function addStat(id, ok) { const s = (S.stats[id] ||= { c: 0, w: 0 }); ok ? s.c++ : s.w++; save(); }
+
+/* ---------------- 사진 저장 (IndexedDB) ---------------- */
+const DB_NAME = 'bonchou-photos';
+let dbp = null;
+function db() {
+  if (dbp) return dbp;
+  dbp = new Promise((res, rej) => {
+    const r = indexedDB.open(DB_NAME, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('photos', { keyPath: 'id' });
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+  return dbp;
+}
+async function idb(mode, fn) {
+  const d = await db();
+  return new Promise((res, rej) => {
+    const tx = d.transaction('photos', mode);
+    const st = tx.objectStore('photos');
+    const out = fn(st);
+    tx.oncomplete = () => res(out && 'result' in out ? out.result : out);
+    tx.onerror = () => rej(tx.error);
+  });
+}
+const LOCAL = new Map(); // id -> { id, herbId, kind, label, blob, created, url }
+const BUILTIN_UIDS = new Set();
+for (const v of Object.values(BUILTIN)) for (const k of ['herb', 'plant']) for (const p of v[k] || []) if (p.uid) BUILTIN_UIDS.add(p.uid);
+
+async function loadLocalPhotos() {
+  try {
+    const all = await idb('readonly', (st) => st.getAll());
+    for (const p of all) { p.url = URL.createObjectURL(p.blob); LOCAL.set(p.id, p); }
+  } catch (e) { console.warn('사진 DB를 열 수 없음', e); }
+}
+async function putLocalPhoto(p) {
+  await idb('readwrite', (st) => st.put({ id: p.id, herbId: p.herbId, kind: p.kind, label: p.label || '', blob: p.blob, created: p.created }));
+  p.url = URL.createObjectURL(p.blob); LOCAL.set(p.id, p);
+}
+async function deleteLocalPhoto(id) {
+  await idb('readwrite', (st) => st.delete(id));
+  const p = LOCAL.get(id); if (p) URL.revokeObjectURL(p.url); LOCAL.delete(id);
+}
+
+/* 약재별 사진 목록: 직접 찍은 사진(앱 고정 + 기기 등록) 우선, 없으면 PDF 사진 */
+function photosOf(herbId, kind) {
+  const b = (BUILTIN[herbId] && BUILTIN[herbId][kind]) || [];
+  const own = b.filter((p) => p.src !== 'pdf').map((p) => ({ url: p.file, label: p.label || '', src: 'own' }));
+  const local = [...LOCAL.values()]
+    .filter((p) => p.herbId === herbId && p.kind === kind && !BUILTIN_UIDS.has(p.id))
+    .sort((a, b2) => a.created - b2.created)
+    .map((p) => ({ url: p.url, label: p.label || '', src: 'local', id: p.id }));
+  const mine = own.concat(local);
+  if (mine.length) return mine;
+  return b.filter((p) => p.src === 'pdf').map((p) => ({ url: p.file, label: p.label || '', src: 'pdf' }));
+}
+function photoStatus(herbId) {
+  const herb = photosOf(herbId, 'herb'); const plant = photosOf(herbId, 'plant');
+  return { herb: herb.length, plant: plant.length, pdfOnly: herb.length > 0 && herb.every((p) => p.src === 'pdf') };
+}
+const srcTag = (src) => (src === 'pdf' ? '<span class="tag pdf">PDF 사진</span>' : src === 'local' ? '<span class="tag local">기기에 저장</span>' : '');
+
+/* ---------------- 범위(목차) ---------------- */
+const CHAPTER_GROUPS = [];
+for (const c of CHAPTERS) {
+  const key = c.id.slice(0, 2);
+  let g = CHAPTER_GROUPS.find((x) => x.key === key);
+  if (!g) CHAPTER_GROUPS.push((g = { key, name: c.chapter, sections: [] }));
+  g.sections.push(c);
+}
+function herbsInScope(scope) {
+  if (scope === 'all') return HERBS;
+  if (scope === 'wrong') return HERBS.filter((x) => S.wrong[x.id]);
+  const [t, v] = scope.split(':');
+  if (t === 'ch') return HERBS.filter((x) => x.chapter.startsWith(v));
+  if (t === 'sec') return HERBS.filter((x) => x.chapter === v);
+  if (t === 'type') return HERBS.filter((x) => String(x.nameType) === v);
+  return HERBS;
+}
+function scopeName(scope) {
+  if (scope === 'all') return '전체 약재';
+  if (scope === 'wrong') return '오답노트';
+  const [t, v] = scope.split(':');
+  if (t === 'ch') return CHAPTER_GROUPS.find((g) => g.key === v).name;
+  if (t === 'sec') { const c = CHAPTERS.find((x) => x.id === v); return `${c.short} ${c.section}`; }
+  if (t === 'type') return window.NAME_TYPES[v];
+  return scope;
+}
+function scopePickerHTML(selected) {
+  const row = (scope, label, cls = '') => {
+    const n = herbsInScope(scope).length;
+    return `<button class="row ${cls} ${scope === selected ? 'sel' : ''}" data-scope="${scope}"><span class="check">✓</span><span class="grow">${label}</span><span class="meta">${n}개</span></button>`;
+  };
+  let html = `<div class="list">${row('all', '<b>전체 약재</b>')}${row('wrong', '오답노트')}</div>`;
+  html += `<div class="section-title">목차별</div><div class="list">`;
+  for (const g of CHAPTER_GROUPS) {
+    html += row('ch:' + g.key, `<span class="hanja">${esc(g.name)}</span>`, 'chapter');
+    if (g.sections.length > 1) for (const s of g.sections) html += row('sec:' + s.id, `<span class="hanja">${esc(s.section)}</span>`, 'sub');
+  }
+  html += `</div><div class="section-title">이름 유형별</div><div class="list">`;
+  for (const k of [1, 2, 3]) html += row('type:' + k, window.NAME_TYPES[k]);
+  return html + '</div>';
+}
+
+/* ---------------- 라우터 ---------------- */
+let cleanup = null; // 화면을 떠날 때 정리할 함수 (타이머 등)
+const routes = {};
+function go(path) { if (location.hash !== '#' + path) location.hash = path; else render(); }
+function render() {
+  if (cleanup) { try { cleanup(); } catch {} cleanup = null; }
+  closeModal();
+  const path = location.hash.replace(/^#/, '') || '/';
+  const [base, ...rest] = path.split('/').filter(Boolean);
+  const fn = routes[base || ''] || routes[''];
+  window.scrollTo(0, 0);
+  fn(rest.map(decodeURIComponent));
+}
+window.addEventListener('hashchange', render);
+
+function topbar(title, { back = '/', right = '', sub = '' } = {}) {
+  return `<div class="topbar">${back !== null ? `<button class="iconbtn" data-go="${back}" aria-label="뒤로">‹</button>` : ''}<h1>${title}${sub ? ` <span class="sub">${sub}</span>` : ''}</h1>${right}</div>`;
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-go]');
+  if (b) { e.preventDefault(); go(b.dataset.go); }
+});
+
+/* ---------------- 모달 ---------------- */
+function openModal(html, onMount) {
+  const root = document.getElementById('modal-root');
+  root.innerHTML = `<div class="modal-bg"><div class="modal">${html}</div></div>`;
+  const bg = root.firstElementChild;
+  bg.addEventListener('click', (e) => { if (e.target === bg) closeModal(); });
+  onMount && onMount(bg.firstElementChild);
+}
+function closeModal() { document.getElementById('modal-root').innerHTML = ''; }
+function confirmBox(msg, okText = '확인') {
+  return new Promise((res) => {
+    openModal(`<h2>${msg}</h2><div class="actions"><button class="btn" data-a="n">취소</button><button class="btn primary" data-a="y">${okText}</button></div>`, (m) => {
+      m.querySelector('[data-a=n]').onclick = () => { closeModal(); res(false); };
+      m.querySelector('[data-a=y]').onclick = () => { closeModal(); res(true); };
+    });
+  });
+}
+
+/* ================= 홈 ================= */
+routes[''] = () => {
+  const withPhoto = HERBS.filter((x) => photosOf(x.id, 'herb').length).length;
+  const wrongN = Object.keys(S.wrong).length;
+  $app.innerHTML = `
+  <div class="page">
+    <div class="home-head"><div class="logo">本草</div><h1>본초 땡시</h1><p>약재 사진을 보고 30초 안에</p></div>
+    <div class="menu-grid">
+      <button class="menu-btn primary" data-go="/flash"><span class="t">플래시카드</span><span class="d">사진 → 약재명 · 기원식물<br>목차별 · 순서/랜덤 · 북마크</span></button>
+      <button class="menu-btn primary" data-go="/test"><span class="t">시험</span><span class="d">30초 제한<br>약재명(한글/한자) · 기원식물명</span></button>
+      <button class="menu-btn" data-go="/wrong"><span class="t">오답노트</span><span class="d">${wrongN}개 약재</span></button>
+      <button class="menu-btn" data-go="/photos"><span class="t">사진 등록</span><span class="d">약재 사진 있음 ${withPhoto} / ${HERBS.length}</span></button>
+    </div>
+    <div class="actions"><button class="btn" data-go="/settings">설정 · 백업</button></div>
+  </div>`;
+};
+
+/* ================= 플래시카드: 범위 선택 ================= */
+let flashScope = 'all';
+let flashOrder = 'seq';
+routes.flash = (args) => {
+  if (args[0] === 'run') return flashRun();
+  const bm = S.bookmarks[flashScope];
+  $app.innerHTML = `${topbar('플래시카드')}
+  <div class="page">
+    <div class="section-title">공부 순서</div>
+    <div class="seg" id="order"><button data-o="seq" class="${flashOrder === 'seq' ? 'on' : ''}">순서대로</button><button data-o="rand" class="${flashOrder === 'rand' ? 'on' : ''}">랜덤</button></div>
+    <div class="section-title">범위</div>
+    <div id="picker">${scopePickerHTML(flashScope)}</div>
+    <div style="position:sticky;bottom:0;padding:14px 0 calc(6px + var(--safe-b));background:linear-gradient(transparent,var(--bg) 30%)">
+      ${bm ? `<button class="btn big" id="resume" style="margin-bottom:10px">🔖 북마크에서 이어하기 · ${bm.index + 1}/${bm.deck.length} (${bm.order === 'rand' ? '랜덤' : '순서'})</button>` : ''}
+      <button class="btn primary big" id="start">시작하기 · ${esc(scopeName(flashScope))}</button>
+    </div>
+  </div>`;
+  $app.querySelector('#picker').onclick = (e) => { const r = e.target.closest('[data-scope]'); if (r) { flashScope = r.dataset.scope; routes.flash([]); } };
+  $app.querySelector('#order').onclick = (e) => { const b = e.target.closest('[data-o]'); if (b) { flashOrder = b.dataset.o; routes.flash([]); } };
+  $app.querySelector('#start').onclick = () => {
+    const list = herbsInScope(flashScope);
+    if (!list.length) return toast('이 범위에 약재가 없어요');
+    FC = { scope: flashScope, order: flashOrder, deck: makeDeck(list, flashOrder), index: 0 };
+    go('/flash/run');
+  };
+  const r = $app.querySelector('#resume');
+  if (r) r.onclick = () => {
+    const valid = bm.deck.filter((id) => HERB_BY_ID[id]);
+    FC = { scope: flashScope, order: bm.order, deck: valid, index: Math.min(bm.index, valid.length - 1) };
+    go('/flash/run');
+  };
+};
+const makeDeck = (list, order) => (order === 'rand' ? shuffle(list.map((x) => x.id)) : list.map((x) => x.id));
+
+/* ================= 플래시카드: 실행 ================= */
+let FC = null;
+function flashRun() {
+  if (!FC || !FC.deck.length) return go('/flash');
+  let flipped = false;
+  let photoIdx = 0;
+
+  const draw = () => {
+    const id = FC.deck[FC.index];
+    const herb = HERB_BY_ID[id];
+    const photos = photosOf(id, 'herb');
+    const plants = photosOf(id, 'plant');
+    photoIdx = Math.min(photoIdx, Math.max(0, photos.length - 1));
+    const bm = S.bookmarks[FC.scope];
+    const isBm = bm && bm.index === FC.index && bm.deck.join() === FC.deck.join();
+    const ph = photos[photoIdx];
+    const sec = CHAPTERS.find((c) => c.id === herb.chapter);
+    $app.innerHTML = `${topbar(esc(scopeName(FC.scope)), {
+      back: '/flash',
+      sub: `${FC.index + 1} / ${FC.deck.length}`,
+      right: `<button class="iconbtn ${FC.order === 'rand' ? 'on' : ''}" id="rand" title="누를 때마다 새로 섞기">🔀 랜덤</button>
+              <button class="iconbtn ${FC.order === 'seq' ? 'on' : ''}" id="seq">순서</button>
+              <button class="iconbtn ${isBm ? 'on' : ''}" id="bm">🔖</button>`,
+    })}
+    <div class="page fc-wrap">
+      <div class="fc-progress"><div style="width:${((FC.index + 1) / FC.deck.length) * 100}%"></div></div>
+      <div class="fc-card" id="card">
+        ${!flipped ? `
+          <div class="fc-front">
+            <div class="photo-stage">
+              ${ph ? `<img src="${esc(ph.url)}" alt="">` : `<div class="nophoto">사진이 아직 없어요<br><small>사진 등록에서 추가해 주세요</small></div>`}
+              ${ph ? `<span class="src">${srcTag(ph.src)}</span>` : ''}
+              ${photos.length > 1 ? `<button class="nav l" data-p="-1">‹</button><button class="nav r" data-p="1">›</button><span class="count">${photoIdx + 1}/${photos.length}</span>` : ''}
+            </div>
+            <div class="fc-tap">카드를 누르면 정답이 보여요</div>
+          </div>` : `
+          <div class="fc-back">
+            <div class="answer-hanja">${herb.hanja.map(esc).join('<br>')}</div>
+            <div class="answer-kor">${esc(korText(herb))}</div>
+            <div class="kv">
+              <div class="k">${originLabel(herb)}</div><div><b>${esc(originText(herb))}</b></div>
+              ${herb.note ? `<div class="k">비고</div><div>${esc(herb.note)}</div>` : ''}
+              <div class="k">목차</div><div class="hanja">${esc(sec.short)} ${esc(sec.section)}</div>
+            </div>
+            ${plants.length ? `<div class="plant-grid">${plants.map((p) => `<figure><img src="${esc(p.url)}" alt=""><figcaption>${esc(p.label || '(이름 없음)')} ${srcTag(p.src)}</figcaption></figure>`).join('')}</div>` : ''}
+            <div class="fc-tap">카드를 누르면 사진으로 돌아가요</div>
+          </div>`}
+      </div>
+      <div class="fc-controls">
+        <button class="btn" id="prev" ${FC.index === 0 ? 'disabled' : ''}>‹ 이전</button>
+        <button class="btn star ${S.wrong[id] ? 'on' : ''}" id="wrong">${S.wrong[id] ? '★ 오답노트' : '☆ 오답노트'}</button>
+        <button class="btn primary" id="next">${FC.index === FC.deck.length - 1 ? '처음으로' : '다음 ›'}</button>
+      </div>
+    </div>`;
+
+    const card = $app.querySelector('#card');
+    card.addEventListener('click', (e) => {
+      const nav = e.target.closest('[data-p]');
+      if (nav) { e.stopPropagation(); photoIdx = (photoIdx + Number(nav.dataset.p) + photos.length) % photos.length; draw(); return; }
+      flipped = !flipped; draw();
+    });
+    swipe(card, (dir) => move(dir));
+    $app.querySelector('#prev').onclick = () => move(-1);
+    $app.querySelector('#next').onclick = () => move(1);
+    $app.querySelector('#wrong').onclick = () => { setWrong(id, !S.wrong[id]); toast(S.wrong[id] ? '오답노트에 넣었어요' : '오답노트에서 뺐어요'); draw(); };
+    $app.querySelector('#bm').onclick = () => {
+      S.bookmarks[FC.scope] = { index: FC.index, deck: FC.deck.slice(), order: FC.order, at: Date.now() };
+      save(); toast(`북마크 저장 · ${FC.index + 1}번째 카드`); draw();
+    };
+    $app.querySelector('#rand').onclick = () => {
+      const list = herbsInScope(FC.scope).filter((x) => FC.deck.includes(x.id));
+      FC.deck = shuffle(list.map((x) => x.id)); FC.order = 'rand'; FC.index = 0; flipped = false; photoIdx = 0;
+      toast('새로 섞었어요'); draw();
+    };
+    $app.querySelector('#seq').onclick = () => {
+      const cur = FC.deck[FC.index];
+      FC.deck = FC.deck.slice().sort((a, b) => HERB_BY_ID[a].order - HERB_BY_ID[b].order);
+      FC.order = 'seq'; FC.index = FC.deck.indexOf(cur); draw();
+    };
+  };
+  const move = (d) => {
+    if (d > 0 && FC.index === FC.deck.length - 1) FC.index = 0;
+    else FC.index = Math.max(0, Math.min(FC.deck.length - 1, FC.index + d));
+    flipped = false; photoIdx = 0; draw();
+  };
+  const onKey = (e) => {
+    if (e.key === 'ArrowRight') move(1);
+    else if (e.key === 'ArrowLeft') move(-1);
+    else if (e.key === ' ') { e.preventDefault(); flipped = !flipped; draw(); }
+  };
+  document.addEventListener('keydown', onKey);
+  cleanup = () => document.removeEventListener('keydown', onKey);
+  draw();
+}
+function swipe(el, cb) {
+  let x0 = null, y0 = null;
+  el.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
+  el.addEventListener('touchend', (e) => {
+    if (x0 === null) return;
+    const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+    if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) { e.preventDefault(); cb(dx < 0 ? 1 : -1); }
+    x0 = null;
+  });
+}
+
+/* ================= 시험: 설정 ================= */
+const TEST_TYPES = {
+  kor: { name: '약재명 · 한글', desc: '약재 사진을 보고 약재 이름을 타이핑' },
+  hanja: { name: '약재명 · 한자', desc: '약재 사진을 보고 펜으로 한자를 쓰고 직접 채점' },
+  origin: { name: '기원식물명 · 한글', desc: '약재(+식물) 사진을 보고 기원식물 이름을 타이핑' },
+};
+let testType = 'kor';
+let testScope = 'all';
+let testOrder = 'rand';
+routes.test = (args) => {
+  if (args[0] === 'run') return testRun();
+  if (args[0] === 'result') return testResult();
+  const qs = buildQuestions(testType, herbsInScope(testScope), 'seq');
+  const skipped = herbsInScope(testScope).length - new Set(qs.map((q) => q.herbId)).size;
+  $app.innerHTML = `${topbar('시험')}
+  <div class="page">
+    <div class="section-title">시험 종류</div>
+    <div class="list" id="types">${Object.entries(TEST_TYPES).map(([k, t]) => `
+      <button class="row ${k === testType ? 'sel' : ''}" data-t="${k}"><span class="check">✓</span><span class="grow"><b>${t.name}</b><br><span class="meta">${t.desc}</span></span></button>`).join('')}
+    </div>
+    <div class="section-title">문제 순서</div>
+    <div class="seg" id="order"><button data-o="rand" class="${testOrder === 'rand' ? 'on' : ''}">랜덤</button><button data-o="seq" class="${testOrder === 'seq' ? 'on' : ''}">순서대로</button></div>
+    <div class="section-title">범위</div>
+    <div id="picker">${scopePickerHTML(testScope)}</div>
+    <div style="position:sticky;bottom:0;padding:14px 0 calc(6px + var(--safe-b));background:linear-gradient(transparent,var(--bg) 30%)">
+      ${skipped > 0 ? `<p class="hint" style="text-align:center">사진이 없는 약재 ${skipped}개는 빠져요</p>` : ''}
+      <button class="btn primary big" id="start" ${qs.length ? '' : 'disabled'}>${qs.length ? `${qs.length}문제 시작 · ${S.settings.timeLimit}초 제한` : '출제할 수 있는 문제가 없어요 (사진 필요)'}</button>
+    </div>
+  </div>`;
+  $app.querySelector('#types').onclick = (e) => { const r = e.target.closest('[data-t]'); if (r) { testType = r.dataset.t; routes.test([]); } };
+  $app.querySelector('#order').onclick = (e) => { const b = e.target.closest('[data-o]'); if (b) { testOrder = b.dataset.o; routes.test([]); } };
+  $app.querySelector('#picker').onclick = (e) => { const r = e.target.closest('[data-scope]'); if (r) { testScope = r.dataset.scope; routes.test([]); } };
+  $app.querySelector('#start').onclick = () => startTest(testType, testScope, buildQuestions(testType, herbsInScope(testScope), testOrder));
+};
+
+/* 문제 만들기
+   - 약재명: 약재 사진이 있는 약재마다 1문제 (약재 사진만 보여줌)
+   - 기원식물: 식물 사진이 있으면 식물 사진 1장마다 1문제 (약재 사진 + 그 식물 사진 → 그 식물 이름이 정답)
+               식물 사진이 없으면 약재 사진만 보여주고 기원 중 아무거나 맞으면 정답 */
+function buildQuestions(type, herbs, order) {
+  const qs = [];
+  for (const herb of herbs) {
+    const hp = photosOf(herb.id, 'herb');
+    if (type === 'origin') {
+      const pp = photosOf(herb.id, 'plant');
+      if (pp.length) for (const p of pp) qs.push({ herbId: herb.id, herbPhoto: hp.length ? pick(hp).url : null, plantPhoto: p.url, label: p.label });
+      else if (hp.length) qs.push({ herbId: herb.id, herbPhoto: pick(hp).url, plantPhoto: null, label: null });
+    } else if (hp.length) {
+      qs.push({ herbId: herb.id, herbPhoto: pick(hp).url });
+    }
+  }
+  return order === 'rand' ? shuffle(qs) : qs;
+}
+function acceptedAnswers(type, q) {
+  const herb = HERB_BY_ID[q.herbId];
+  if (type === 'kor') return herb.kor.slice();
+  if (type === 'origin') {
+    if (q.label) {
+      const sp = herb.origins.find((o) => norm(o.name) === norm(q.label) || o.alts.some((a) => norm(a) === norm(q.label)));
+      return sp ? [sp.name, ...sp.alts, `${sp.name}(${sp.alts.join(',')})`] : [q.label];
+    }
+    return herb.origins.flatMap((o) => [o.name, ...o.alts, `${o.name}(${o.alts.join(',')})`]);
+  }
+  return herb.hanja.slice();
+}
+function correctText(type, q) {
+  const herb = HERB_BY_ID[q.herbId];
+  if (type === 'origin') return q.label ? q.label : originText(herb);
+  if (type === 'kor') return korText(herb);
+  return hanjaText(herb);
+}
+
+/* ================= 시험: 실행 ================= */
+let T = null;
+function startTest(type, scope, questions) {
+  if (!questions.length) return toast('문제가 없어요');
+  T = { type, scope, questions, i: 0, results: [] };
+  go('/test/run');
+}
+function testRun() {
+  if (!T) return go('/test');
+  const q = T.questions[T.i];
+  const herb = HERB_BY_ID[q.herbId];
+  const limit = S.settings.timeLimit;
+  let left = limit * 1000;
+  let timer = null;
+  let done = false;
+  let pad = null;
+
+  const photos = [];
+  if (q.herbPhoto) photos.push({ url: q.herbPhoto, cap: '약재' });
+  if (T.type === 'origin' && q.plantPhoto) photos.push({ url: q.plantPhoto, cap: originLabel(herb).replace('기원', '') || '기원' });
+  const prompt = T.type === 'origin'
+    ? (q.plantPhoto ? '이 사진의 기원(식물/동물)명은?' : '이 약재의 기원(식물/동물)명은?')
+    : T.type === 'kor' ? '이 약재의 이름은? (한글)' : '이 약재의 이름을 한자로 쓰세요';
+
+  $app.innerHTML = `${topbar(TEST_TYPES[T.type].name, {
+    back: null,
+    sub: `${T.i + 1} / ${T.questions.length}`,
+    right: `<span class="timer-num" id="tnum">${limit}</span><button class="iconbtn" id="quit">그만</button>`,
+  })}
+  <div class="page fc-wrap">
+    <div class="timer" id="tbar"><div style="width:100%"></div></div>
+    <div class="q-photos ${photos.length > 1 ? 'two' : ''}">
+      ${photos.map((p) => `<div class="ph"><img src="${esc(p.url)}" alt=""><span class="cap tag">${esc(p.cap)}</span></div>`).join('')}
+    </div>
+    <div id="answer-area"></div>
+  </div>`;
+  const area = $app.querySelector('#answer-area');
+  const tbar = $app.querySelector('#tbar');
+  const tnum = $app.querySelector('#tnum');
+  $app.querySelector('#quit').onclick = async () => {
+    if (await confirmBox('시험을 그만둘까요?', '그만두기')) { stop(); T.results.length ? go('/test/result') : go('/test'); }
+  };
+
+  if (T.type === 'hanja') {
+    area.innerHTML = `
+      <div class="q-prompt">${prompt}</div>
+      <div class="canvas-wrap"><div class="guide"></div><canvas id="pad"></canvas></div>
+      <div class="actions">
+        <div class="canvas-tools"><button class="btn" id="undo">↶ 되돌리기</button><button class="btn" id="clear">지우기</button></div>
+        <button class="btn primary" id="submit">다 썼어요</button>
+      </div>`;
+    pad = makePad(area.querySelector('#pad'));
+    area.querySelector('#undo').onclick = () => pad.undo();
+    area.querySelector('#clear').onclick = () => pad.clear();
+    area.querySelector('#submit').onclick = () => finishHanja(false);
+  } else {
+    area.innerHTML = `
+      <div class="q-prompt">${prompt}</div>
+      <form id="f" autocomplete="off">
+        <input class="answer-input" id="ans" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="여기에 입력">
+        <div class="actions"><button class="btn primary big" type="submit">확인</button></div>
+      </form>`;
+    const input = area.querySelector('#ans');
+    setTimeout(() => input.focus(), 50);
+    area.querySelector('#f').onsubmit = (e) => { e.preventDefault(); finishTyped(false); };
+  }
+
+  const t0 = performance.now();
+  timer = setInterval(() => {
+    left = limit * 1000 - (performance.now() - t0);
+    const sec = Math.max(0, Math.ceil(left / 1000));
+    tnum.textContent = sec;
+    tbar.firstElementChild.style.width = Math.max(0, (left / (limit * 1000)) * 100) + '%';
+    const low = left <= 5000;
+    tbar.classList.toggle('low', low); tnum.classList.toggle('low', low);
+    if (left <= 0) T.type === 'hanja' ? finishHanja(true) : finishTyped(true);
+  }, 100);
+  const stop = () => { clearInterval(timer); timer = null; };
+  cleanup = stop;
+
+  function finishTyped(timeout) {
+    if (done) return; done = true; stop();
+    const input = area.querySelector('#ans');
+    const typed = input.value.trim();
+    input.blur();
+    let ok;
+    if (timeout && (S.settings.strictTimeout || !typed)) ok = false;
+    else ok = acceptedAnswers(T.type, q).some((a) => norm(a) === norm(typed));
+    showResult({ ok, timeout, typed });
+  }
+  function finishHanja(timeout) {
+    if (done) return; done = true; stop();
+    const img = pad.isEmpty() ? null : pad.toDataURL();
+    pad.lock();
+    if (timeout && (S.settings.strictTimeout || !img)) return showResult({ ok: false, timeout, img });
+    // 자가 채점
+    area.innerHTML = `
+      <div class="result" style="background:var(--card);border:1px solid var(--line)">
+        <div class="verdict" style="color:var(--ink)">직접 비교하고 채점하세요</div>
+        <div class="compare">
+          <div class="cell"><span class="lbl">내가 쓴 것</span>${img ? `<img src="${img}" alt="">` : '<span class="hint">(비어 있음)</span>'}</div>
+          <div class="cell"><span class="lbl">정답</span><div class="ans">${herb.hanja.map(esc).join('<br>')}</div><div>${esc(korText(herb))}</div></div>
+        </div>
+        <div class="ox"><button class="btn o" id="o">O 맞음</button><button class="btn x" id="x">X 틀림</button></div>
+      </div>`;
+    area.querySelector('#o').onclick = () => record(true, { img, selfGraded: true });
+    area.querySelector('#x').onclick = () => record(false, { img, selfGraded: true });
+    area.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function showResult(r) {
+    const accepted = correctText(T.type, q);
+    const mine = T.type === 'hanja'
+      ? (r.img ? `<div class="compare"><div class="cell"><span class="lbl">내가 쓴 것</span><img src="${r.img}" alt=""></div><div class="cell"><span class="lbl">정답</span><div class="ans">${herb.hanja.map(esc).join('<br>')}</div></div></div>` : '')
+      : `<div>내 답: <b>${r.typed ? esc(r.typed) : '(없음)'}</b></div>`;
+    area.innerHTML = `
+      <div class="result ${r.ok ? 'ok' : 'bad'}">
+        <div class="verdict">${r.ok ? '정답 ✓' : r.timeout ? '시간 초과 ✗' : '오답 ✗'}</div>
+        ${mine}
+        <div>정답: <b class="${T.type === 'hanja' ? 'hanja' : ''}" style="font-size:20px">${esc(accepted)}</b></div>
+        <div class="hint" style="margin:0"><span class="hanja">${esc(hanjaText(herb))}</span> (${esc(korText(herb))}) · ${originLabel(herb)}: ${esc(originText(herb))}</div>
+        <div class="actions" style="margin-top:4px">
+          ${!r.ok && T.type !== 'hanja' && r.typed ? '<button class="btn" id="override">맞은 걸로 처리</button>' : ''}
+          <button class="btn primary" id="next">${T.i === T.questions.length - 1 ? '결과 보기' : '다음 문제 ›'}</button>
+        </div>
+      </div>`;
+    const nextBtn = area.querySelector('#next');
+    nextBtn.onclick = () => record(r.ok, r);
+    const ov = area.querySelector('#override');
+    if (ov) ov.onclick = () => record(true, { ...r, overridden: true });
+    setTimeout(() => nextBtn.focus(), 30);
+    area.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function record(ok, r) {
+    T.results.push({ q, ok, typed: r.typed, img: r.img, timeout: r.timeout });
+    addStat(q.herbId, ok);
+    if (!ok && S.settings.autoWrong) setWrong(q.herbId, true);
+    T.i++;
+    if (T.i >= T.questions.length) go('/test/result');
+    else testRun();
+  }
+}
+
+/* 손글씨 패드 (애플펜슬 사용 시 손가락/손바닥 터치는 무시) */
+let penSeen = false;
+function makePad(canvas) {
+  const ctx = canvas.getContext('2d');
+  let strokes = [];
+  let cur = null;
+  let locked = false;
+  const dpr = window.devicePixelRatio || 1;
+  const resize = () => {
+    const r = canvas.getBoundingClientRect();
+    canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr);
+    redraw();
+  };
+  const width = (p) => (p > 0 && p !== 0.5 ? 2 + p * 7 : 4.5) * dpr;
+  function seg(a, b) {
+    ctx.lineWidth = width(b[2]); ctx.beginPath(); ctx.moveTo(a[0] * dpr, a[1] * dpr); ctx.lineTo(b[0] * dpr, b[1] * dpr); ctx.stroke();
+  }
+  function redraw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#111';
+    for (const s of strokes) {
+      if (s.length === 1) seg(s[0], [s[0][0] + 0.1, s[0][1] + 0.1, s[0][2]]);
+      for (let i = 1; i < s.length; i++) seg(s[i - 1], s[i]);
+    }
+  }
+  const pos = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top, e.pressure]; };
+  const accept = (e) => {
+    if (e.pointerType === 'pen') penSeen = true;
+    return !(penSeen && e.pointerType === 'touch');
+  };
+  canvas.addEventListener('pointerdown', (e) => {
+    if (locked || !accept(e)) return;
+    e.preventDefault(); canvas.setPointerCapture(e.pointerId);
+    cur = [pos(e)]; strokes.push(cur); redraw();
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!cur || locked || !accept(e)) return;
+    e.preventDefault();
+    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+    ctx.lineCap = 'round'; ctx.strokeStyle = '#111';
+    for (const ev of evs) { const p = pos(ev); seg(cur[cur.length - 1], p); cur.push(p); }
+  });
+  const end = () => { cur = null; };
+  canvas.addEventListener('pointerup', end);
+  canvas.addEventListener('pointercancel', end);
+  canvas.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+  resize();
+  window.addEventListener('resize', resize);
+  return {
+    undo() { strokes.pop(); redraw(); },
+    clear() { strokes = []; redraw(); },
+    isEmpty: () => strokes.length === 0,
+    lock() { locked = true; window.removeEventListener('resize', resize); },
+    toDataURL() {
+      // 쓴 부분만 잘라서 흰 배경 이미지로
+      const pts = strokes.flat();
+      const pad = 16;
+      const x0 = Math.max(0, Math.min(...pts.map((p) => p[0])) - pad), y0 = Math.max(0, Math.min(...pts.map((p) => p[1])) - pad);
+      const x1 = Math.max(...pts.map((p) => p[0])) + pad, y1 = Math.max(...pts.map((p) => p[1])) + pad;
+      const c = document.createElement('canvas');
+      c.width = (x1 - x0) * dpr; c.height = (y1 - y0) * dpr;
+      const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height);
+      cx.drawImage(canvas, x0 * dpr, y0 * dpr, c.width, c.height, 0, 0, c.width, c.height);
+      return c.toDataURL('image/png');
+    },
+  };
+}
+
+/* ================= 시험: 결과 ================= */
+function testResult() {
+  if (!T) return go('/test');
+  const n = T.results.length, ok = T.results.filter((r) => r.ok).length;
+  const wrongs = T.results.filter((r) => !r.ok);
+  $app.innerHTML = `${topbar('시험 결과', { back: '/test' })}
+  <div class="page">
+    <div class="score"><div class="big">${ok} / ${n}</div><div class="hint">${TEST_TYPES[T.type].name} · ${esc(scopeName(T.scope))}${n < T.questions.length ? ` · ${T.questions.length}문제 중 ${n}문제 풂` : ''}</div></div>
+    ${wrongs.length ? `<div class="section-title">틀린 문제 ${wrongs.length}개${S.settings.autoWrong ? ' · 오답노트에 자동 추가됨' : ''}</div>
+    <div class="list">${wrongs.map((r) => {
+      const herb = HERB_BY_ID[r.q.herbId];
+      return `<div class="row"><span class="grow"><b class="hanja" style="font-size:20px">${esc(hanjaText(herb))}</b> ${esc(korText(herb))}<br><span class="meta">${T.type === 'origin' ? '정답: ' + esc(correctText('origin', r.q)) + ' · ' : ''}${r.timeout ? '시간 초과' : T.type === 'hanja' ? '직접 채점 오답' : '내 답: ' + esc(r.typed || '(없음)')}</span></span></div>`;
+    }).join('')}</div>` : '<p class="hint" style="text-align:center">모두 맞았어요!</p>'}
+    <div class="actions">
+      ${wrongs.length ? '<button class="btn primary" id="retry">틀린 문제만 다시</button>' : ''}
+      <button class="btn" id="again">같은 범위 다시</button>
+      <button class="btn" data-go="/">홈</button>
+    </div>
+  </div>`;
+  const rt = $app.querySelector('#retry');
+  if (rt) rt.onclick = () => startTest(T.type, T.scope, shuffle(wrongs.map((r) => r.q)));
+  $app.querySelector('#again').onclick = () => startTest(T.type, T.scope, buildQuestions(T.type, herbsInScope(T.scope), testOrder));
+}
+
+/* ================= 오답노트 ================= */
+routes.wrong = () => {
+  const list = HERBS.filter((x) => S.wrong[x.id]);
+  $app.innerHTML = `${topbar('오답노트', { sub: `${list.length}개` })}
+  <div class="page">
+    ${list.length ? `
+    <div class="actions" style="margin-top:0">
+      <button class="btn primary" id="study">플래시카드로 공부</button>
+      <button class="btn primary" id="test">시험 보기</button>
+    </div>
+    <div class="section-title">약재 목록 · 외웠으면 빼기를 누르세요</div>
+    <div class="list">${list.map((x) => {
+      const st = S.stats[x.id];
+      return `<div class="row"><span class="grow"><b class="hanja" style="font-size:20px">${esc(hanjaText(x))}</b> ${esc(korText(x))}<br><span class="meta">${originLabel(x)}: ${esc(originText(x))}${st ? ` · 시험 ${st.c}✓ ${st.w}✗` : ''}</span></span><button class="iconbtn" data-rm="${esc(x.id)}">빼기</button></div>`;
+    }).join('')}</div>
+    <div class="actions"><button class="btn danger" id="clearall">오답노트 비우기</button></div>` : '<p class="hint" style="text-align:center;margin-top:40px">오답노트가 비어 있어요.<br>플래시카드에서 ☆를 누르거나, 시험에서 틀리면 여기에 모여요.</p>'}
+  </div>`;
+  $app.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => { setWrong(b.dataset.rm, false); routes.wrong(); }));
+  const s = $app.querySelector('#study'); if (s) s.onclick = () => { flashScope = 'wrong'; go('/flash'); };
+  const t = $app.querySelector('#test'); if (t) t.onclick = () => { testScope = 'wrong'; go('/test'); };
+  const c = $app.querySelector('#clearall'); if (c) c.onclick = async () => { if (await confirmBox('오답노트를 모두 비울까요?', '비우기')) { S.wrong = {}; save(); routes.wrong(); } };
+};
+
+/* ================= 사진 등록 ================= */
+let photoFilter = '';
+routes.photos = (args) => {
+  if (args[0]) return photoHerb(args[0]);
+  const draw = () => {
+    const q = norm(photoFilter);
+    let html = '';
+    for (const c of CHAPTERS) {
+      const list = HERBS.filter((x) => x.chapter === c.id && (!q || norm(x.kor.join() + x.hanja.join() + originText(x)).includes(q)));
+      if (!list.length) continue;
+      html += `<div class="section-title hanja">${esc(c.short)} ${esc(c.section)}</div><div class="list">`;
+      for (const x of list) {
+        const st = photoStatus(x.id);
+        html += `<button class="row" data-go="/photos/${encodeURIComponent(x.id)}"><span class="dot ${st.herb ? (st.pdfOnly ? 'pdf' : 'has') : ''}"></span><span class="grow"><b class="hanja">${esc(hanjaText(x))}</b> ${esc(korText(x))}</span><span class="meta">약재 ${st.herb} · ${x.originKind === '식물' ? '식물' : '기원'} ${st.plant}</span><span class="meta">›</span></button>`;
+      }
+      html += '</div>';
+    }
+    $app.querySelector('#plist').innerHTML = html || '<p class="hint">검색 결과가 없어요</p>';
+  };
+  const total = HERBS.length;
+  const done = HERBS.filter((x) => { const s = photoStatus(x.id); return s.herb && !s.pdfOnly; }).length;
+  $app.innerHTML = `${topbar('사진 등록', { sub: `${done} / ${total}` })}
+  <div class="page">
+    <p class="hint">약재를 골라 사진을 추가하세요. <span class="dot has"></span> 직접 찍은 사진 있음 · <span class="dot pdf"></span> PDF 사진만 있음 · <span class="dot"></span> 사진 없음<br>
+    다 등록했으면 <b>설정 · 백업 → 백업 내보내기</b> 파일을 보내주시면 앱에 고정으로 넣어 드려요.</p>
+    <input class="search" id="q" type="search" placeholder="약재명·한자·기원식물 검색" value="${esc(photoFilter)}">
+    <div id="plist"></div>
+  </div>`;
+  const qi = $app.querySelector('#q');
+  qi.oninput = () => { photoFilter = qi.value; draw(); };
+  draw();
+};
+
+function photoHerb(id) {
+  const herb = HERB_BY_ID[id];
+  if (!herb) return go('/photos');
+  const idx = HERBS.indexOf(herb);
+  const prev = HERBS[idx - 1], next = HERBS[idx + 1];
+  const thumbs = (kind) => {
+    const ps = photosOf(id, kind);
+    if (!ps.length) return '<p class="hint">아직 없어요</p>';
+    return `<div class="thumbs">${ps.map((p) => `
+      <div class="thumb"><img src="${esc(p.url)}" alt=""><div class="info">
+        ${kind === 'plant' ? `<span class="lbl">${esc(p.label || '(이름 없음)')}</span>` : ''}
+        <span>${srcTag(p.src) || '<span class="tag">앱에 포함됨</span>'}</span>
+        ${p.src === 'local' ? `<button class="del" data-del="${p.id}">삭제</button>` : ''}
+      </div></div>`).join('')}</div>`;
+  };
+  $app.innerHTML = `${topbar(`<span class="hanja">${esc(hanjaText(herb))}</span> ${esc(korText(herb))}`, { back: '/photos' })}
+  <div class="page">
+    <div class="kv box" style="padding:14px 16px"><div class="k">${originLabel(herb)}</div><div><b>${esc(originText(herb))}</b></div>${herb.note ? `<div class="k">비고</div><div>${esc(herb.note)}</div>` : ''}</div>
+    <div class="section-title">약재 사진 (플래시카드 앞면 · 모든 시험)</div>
+    ${thumbs('herb')}
+    <div class="actions"><label class="btn primary" style="text-align:center">+ 약재 사진 추가<input type="file" accept="image/*" multiple hidden id="addHerb"></label></div>
+    <div class="section-title">${originLabel(herb)} 사진 (기원식물 시험 · 사진마다 정답 이름)</div>
+    ${thumbs('plant')}
+    <div class="actions"><button class="btn primary" id="addPlant">+ ${originLabel(herb)} 사진 추가</button></div>
+    <div class="actions" style="margin-top:28px">
+      ${prev ? `<button class="btn" data-go="/photos/${encodeURIComponent(prev.id)}">‹ ${esc(prev.kor[0])}</button>` : ''}
+      ${next ? `<button class="btn" data-go="/photos/${encodeURIComponent(next.id)}">${esc(next.kor[0])} ›</button>` : ''}
+    </div>
+  </div>`;
+  $app.querySelector('#addHerb').onchange = async (e) => {
+    const files = [...e.target.files]; if (!files.length) return;
+    await addPhotos(files, id, 'herb', ''); photoHerb(id);
+  };
+  $app.querySelector('#addPlant').onclick = () => {
+    let label = herb.origins.length === 1 ? herb.origins[0].name : '';
+    openModal(`
+      <h2>이 사진의 정답 이름</h2>
+      <p class="hint" style="margin:0">기원식물 시험에서 이 사진이 나오면 이 이름이 정답이 돼요.</p>
+      <div class="chips" id="chips">${herb.origins.map((o) => `<button class="chip ${o.name === label ? 'on' : ''}" data-l="${esc(o.name)}">${esc(o.name)}</button>`).join('')}</div>
+      <input class="search" id="custom" placeholder="직접 입력 (목록에 없을 때)">
+      <div class="actions">
+        <button class="btn" id="cancel">취소</button>
+        <label class="btn primary" style="text-align:center" id="pickLbl">사진 고르기<input type="file" accept="image/*" multiple hidden id="addPlantFile"></label>
+      </div>`, (m) => {
+      const chips = m.querySelector('#chips'), custom = m.querySelector('#custom');
+      chips.onclick = (e) => { const c = e.target.closest('[data-l]'); if (!c) return; label = c.dataset.l; custom.value = ''; chips.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === c)); };
+      custom.oninput = () => { label = custom.value.trim(); chips.querySelectorAll('.chip').forEach((x) => x.classList.remove('on')); };
+      m.querySelector('#cancel').onclick = closeModal;
+      m.querySelector('#pickLbl').onclick = (e) => { if (!label) { e.preventDefault(); toast('정답 이름을 먼저 골라 주세요'); } };
+      m.querySelector('#addPlantFile').onchange = async (e) => {
+        const files = [...e.target.files]; if (!files.length) return;
+        closeModal(); await addPhotos(files, id, 'plant', label); photoHerb(id);
+      };
+    });
+  };
+  $app.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
+    if (await confirmBox('이 사진을 삭제할까요?', '삭제')) { await deleteLocalPhoto(b.dataset.del); photoHerb(id); }
+  }));
+}
+
+async function addPhotos(files, herbId, kind, label) {
+  toast(`사진 ${files.length}장 저장 중…`, 10000);
+  let n = 0;
+  for (const f of files) {
+    try {
+      const blob = await shrink(f, 1600, 0.85);
+      await putLocalPhoto({ id: uid(), herbId, kind, label, blob, created: Date.now() + n });
+      n++;
+    } catch (e) { console.error(e); toast('사진을 읽지 못했어요: ' + f.name); }
+  }
+  toast(`사진 ${n}장 저장했어요`);
+}
+function shrink(file, max, quality) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      c.toBlob((b) => (b ? res(b) : rej(new Error('변환 실패'))), 'image/jpeg', quality);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('이미지 읽기 실패')); };
+    img.src = url;
+  });
+}
+
+/* ================= 설정 · 백업 ================= */
+routes.settings = () => {
+  const localN = [...LOCAL.values()].filter((p) => !BUILTIN_UIDS.has(p.id)).length;
+  const st = S.settings;
+  $app.innerHTML = `${topbar('설정 · 백업')}
+  <div class="page">
+    <div class="section-title">시험 설정</div>
+    <div class="list">
+      <label class="toggle-row"><span class="grow">시간 초과 = 무조건 오답<div class="d">끄면 30초가 됐을 때 그때까지 쓴 답으로 채점해요 (실제 시험처럼 걷어가는 방식)</div></span><input type="checkbox" class="switch" id="strict" ${st.strictTimeout ? 'checked' : ''}></label>
+      <label class="toggle-row"><span class="grow">틀린 문제 자동으로 오답노트에 넣기</span><input type="checkbox" class="switch" id="autoWrong" ${st.autoWrong ? 'checked' : ''}></label>
+      <div class="toggle-row"><span class="grow">제한 시간</span><div class="seg" id="limit">${[20, 30, 45, 60].map((s) => `<button data-s="${s}" class="${st.timeLimit === s ? 'on' : ''}">${s}초</button>`).join('')}</div></div>
+    </div>
+    <div class="section-title">백업 (기기에 저장된 사진 ${localN}장 · 오답노트 · 북마크 · 기록)</div>
+    <div class="box" style="padding:16px">
+      <p class="hint" style="margin-top:0">기기에서 등록한 사진은 이 아이패드에만 저장돼요. <b>백업 내보내기</b>로 파일을 만들어 <b>파일 앱 → iCloud Drive</b>에 저장해 두세요. 이 파일을 보내주시면 사진을 앱에 고정으로 넣어 드려요.</p>
+      <div class="actions">
+        <button class="btn primary" id="export">백업 내보내기</button>
+        <label class="btn" style="text-align:center">백업 불러오기<input type="file" accept=".zip,application/zip" hidden id="import"></label>
+      </div>
+    </div>
+    <div class="section-title">기타</div>
+    <div class="list">
+      <button class="row" id="resetStats"><span class="grow">시험 기록 초기화</span></button>
+      <button class="row" id="resetBm"><span class="grow">북마크 모두 지우기</span></button>
+    </div>
+    <p class="hint" style="text-align:center;margin-top:24px">약재 ${HERBS.length}개 · 버전 ${APP_VERSION}</p>
+  </div>`;
+  $app.querySelector('#strict').onchange = (e) => { st.strictTimeout = e.target.checked; save(); };
+  $app.querySelector('#autoWrong').onchange = (e) => { st.autoWrong = e.target.checked; save(); };
+  $app.querySelector('#limit').onclick = (e) => { const b = e.target.closest('[data-s]'); if (b) { st.timeLimit = Number(b.dataset.s); save(); routes.settings(); } };
+  $app.querySelector('#export').onclick = exportBackup;
+  $app.querySelector('#import').onchange = (e) => e.target.files[0] && importBackup(e.target.files[0]);
+  $app.querySelector('#resetStats').onclick = async () => { if (await confirmBox('시험 기록을 초기화할까요?', '초기화')) { S.stats = {}; save(); toast('초기화했어요'); } };
+  $app.querySelector('#resetBm').onclick = async () => { if (await confirmBox('북마크를 모두 지울까요?', '지우기')) { S.bookmarks = {}; save(); toast('지웠어요'); } };
+};
+
+async function exportBackup() {
+  toast('백업 파일 만드는 중…', 10000);
+  const photos = [...LOCAL.values()];
+  const files = [];
+  const meta = [];
+  for (const p of photos) {
+    const name = `photos/${p.id}.jpg`;
+    files.push({ name, data: new Uint8Array(await p.blob.arrayBuffer()) });
+    const herb = HERB_BY_ID[p.herbId];
+    meta.push({ id: p.id, herbId: p.herbId, hanja: herb ? herb.hanja.join('|') : '', kind: p.kind, label: p.label, created: p.created, file: name });
+  }
+  const json = { app: 'bonchou', version: 1, exportedAt: new Date().toISOString(), progress: { wrong: S.wrong, bookmarks: S.bookmarks, stats: S.stats, settings: S.settings }, photos: meta };
+  files.unshift({ name: 'backup.json', data: new TextEncoder().encode(JSON.stringify(json, null, 1)) });
+  const blob = zipStore(files);
+  const d = new Date();
+  const fname = `bonchou-backup-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}.zip`;
+  const file = new File([blob], fname, { type: 'application/zip' });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: '본초 땡시 백업' });
+      toast('백업 완료');
+      return;
+    }
+  } catch (e) { if (e && e.name === 'AbortError') return toast('취소했어요'); }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = fname; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  toast(`백업 파일 저장: 사진 ${photos.length}장`);
+}
+
+async function importBackup(file) {
+  try {
+    const entries = await unzip(new Uint8Array(await file.arrayBuffer()));
+    const js = entries.get('backup.json');
+    if (!js) throw new Error('backup.json 없음');
+    const data = JSON.parse(new TextDecoder().decode(js));
+    let added = 0;
+    for (const m of data.photos || []) {
+      if (LOCAL.has(m.id) || BUILTIN_UIDS.has(m.id) || !HERB_BY_ID[m.herbId]) continue;
+      const bytes = entries.get(m.file); if (!bytes) continue;
+      await putLocalPhoto({ id: m.id, herbId: m.herbId, kind: m.kind, label: m.label || '', blob: new Blob([bytes], { type: 'image/jpeg' }), created: m.created || Date.now() });
+      added++;
+    }
+    let restored = false;
+    if (data.progress && (await confirmBox(`사진 ${added}장을 추가했어요. 오답노트·북마크·기록도 백업 내용으로 바꿀까요?`, '바꾸기'))) {
+      S = { ...structuredClone(DEFAULT_STATE), ...data.progress, settings: { ...DEFAULT_STATE.settings, ...(data.progress.settings || {}) } };
+      save(); restored = true;
+    }
+    toast(`불러오기 완료 · 사진 ${added}장${restored ? ' · 기록 복원' : ''}`);
+    routes.settings();
+  } catch (e) {
+    console.error(e); toast('백업 파일을 읽지 못했어요');
+  }
+}
+
+/* ---------------- ZIP (무압축 저장 / 읽기) ---------------- */
+const CRC_TABLE = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(u8) { let c = 0xffffffff; for (let i = 0; i < u8.length; i++) c = CRC_TABLE[(c ^ u8[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+function zipStore(files) {
+  const parts = []; const central = []; let offset = 0;
+  for (const f of files) {
+    const name = new TextEncoder().encode(f.name);
+    const crc = crc32(f.data); const size = f.data.length;
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true);
+    lh.setUint16(10, 0, true); lh.setUint16(12, 0x21, true); lh.setUint32(14, crc, true); lh.setUint32(18, size, true); lh.setUint32(22, size, true);
+    lh.setUint16(26, name.length, true); lh.setUint16(28, 0, true);
+    parts.push(lh, name, f.data);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(10, 0, true);
+    ch.setUint16(12, 0, true); ch.setUint16(14, 0x21, true); ch.setUint32(16, crc, true); ch.setUint32(20, size, true); ch.setUint32(24, size, true);
+    ch.setUint16(28, name.length, true); ch.setUint32(42, offset, true);
+    central.push(ch, name);
+    offset += 30 + name.length + size;
+  }
+  const cdSize = central.reduce((s, p) => s + p.byteLength, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+  end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, end], { type: 'application/zip' });
+}
+async function unzip(u8) {
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  let e = u8.length - 22;
+  while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('zip 아님');
+  const count = dv.getUint16(e + 10, true); let p = dv.getUint32(e + 16, true);
+  const out = new Map();
+  for (let i = 0; i < count; i++) {
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+    const nlen = dv.getUint16(p + 28, true), xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true), lo = dv.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nlen));
+    const dataStart = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true);
+    let data = u8.subarray(dataStart, dataStart + csize);
+    if (method === 8) data = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    if (!name.endsWith('/')) out.set(name, data);
+    p += 46 + nlen + xlen + clen;
+  }
+  return out;
+}
+
+/* ---------------- 시작 ---------------- */
+const APP_VERSION = '1.0.0';
+(async function init() {
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  await loadLocalPhotos();
+  render();
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
