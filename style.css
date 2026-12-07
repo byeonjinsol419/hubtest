@@ -118,11 +118,15 @@ input { font: inherit; }
 .photo-stage .src { position: absolute; top: 10px; left: 10px; }
 .nophoto { color: #b9bdb9; text-align: center; padding: 40px; line-height: 1.6; }
 .fc-tap { text-align: center; color: var(--muted); font-size: 14px; padding: 10px; }
-.fc-back { padding: 24px; display: flex; flex-direction: column; gap: 16px; }
-.answer-hanja { font-family: var(--hanja); font-size: 64px; line-height: 1.1; text-align: center; }
-.answer-kor { text-align: center; font-size: 24px; color: var(--muted); margin-top: -6px; }
-.kv { display: grid; grid-template-columns: 92px 1fr; gap: 8px 12px; font-size: 18px; }
-.kv .k { color: var(--muted); font-size: 15px; padding-top: 2px; }
+.fc-back { padding: 32px 24px 24px; display: flex; flex-direction: column; align-items: center; gap: 18px; text-align: center; flex: 1; justify-content: center; }
+.answer-hanja { font-family: var(--hanja); font-size: 96px; line-height: 1.1; text-align: center; }
+.answer-kor { text-align: center; font-size: 34px; color: var(--muted); font-weight: 600; margin-top: -8px; }
+.answer-origin { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-top: 6px; }
+.answer-origin .lbl { color: var(--muted); font-size: 17px; }
+.answer-origin .val { font-size: 32px; font-weight: 800; line-height: 1.35; word-break: keep-all; }
+.answer-note { font-size: 20px; color: var(--ink); background: #f3efe4; border-radius: 12px; padding: 10px 16px; word-break: keep-all; }
+.fc-back .plant-grid { width: 100%; text-align: left; }
+.practice-prompt { background: var(--card); border: 1px solid var(--line); border-radius: 20px; text-align: center; font-size: 52px; font-weight: 800; padding: 40px 20px; word-break: keep-all; }
 .plant-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
 .plant-grid figure { margin: 0; background: #1b1d1b; border-radius: 12px; overflow: hidden; }
 .plant-grid img { width: 100%; height: 170px; object-fit: cover; display: block; }
@@ -148,7 +152,7 @@ input { font: inherit; }
 }
 .answer-input:focus { outline: none; border-color: var(--accent); }
 .canvas-wrap { position: relative; background: #fffdf7; border: 2px solid var(--line); border-radius: 16px; overflow: hidden; touch-action: none; }
-.canvas-wrap canvas { display: block; width: 100%; height: 260px; touch-action: none; }
+.canvas-wrap canvas { display: block; width: 100%; height: 300px; touch-action: none; }
 .canvas-wrap .guide { position: absolute; left: 20px; right: 20px; top: 50%; border-top: 1px dashed #e6dfcd; pointer-events: none; }
 .canvas-tools { display: flex; gap: 8px; }
 .canvas-tools .btn { white-space: nowrap; }
@@ -206,6 +210,10 @@ input { font: inherit; }
 
 @media (max-width: 640px) {
   .menu-grid { grid-template-columns: 1fr; }
-  .answer-hanja { font-size: 48px; }
+  .answer-hanja { font-size: 64px; }
+  .answer-kor { font-size: 26px; }
+  .answer-origin .val { font-size: 24px; }
   .q-photos.two { grid-template-columns: 1fr; }
 }
+.kv { display: grid; grid-template-columns: 92px 1fr; gap: 8px 12px; font-size: 18px; }
+.kv .k { color: var(--muted); font-size: 15px; padding-top: 2px; }

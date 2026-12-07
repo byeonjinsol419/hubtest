@@ -191,14 +191,13 @@ function confirmBox(msg, okText = '확인') {
 /* ================= 홈 ================= */
 routes[''] = () => {
   const withPhoto = HERBS.filter((x) => photosOf(x.id, 'herb').length).length;
-  const wrongN = Object.keys(S.wrong).length;
   $app.innerHTML = `
   <div class="page">
     <div class="home-head"><div class="logo">本草</div><h1>본초 땡시</h1><p>약재 사진을 보고 30초 안에</p></div>
     <div class="menu-grid">
       <button class="menu-btn primary" data-go="/flash"><span class="t">플래시카드</span><span class="d">사진 → 약재명 · 기원식물<br>목차별 · 순서/랜덤 · 북마크</span></button>
       <button class="menu-btn primary" data-go="/test"><span class="t">시험</span><span class="d">30초 제한<br>약재명(한글/한자) · 기원식물명</span></button>
-      <button class="menu-btn" data-go="/wrong"><span class="t">오답노트</span><span class="d">${wrongN}개 약재</span></button>
+      <button class="menu-btn" data-go="/practice"><span class="t">한자 연습</span><span class="d">한글 이름을 보고 한자 쓰기<br>시간 제한 없음</span></button>
       <button class="menu-btn" data-go="/photos"><span class="t">사진 등록</span><span class="d">약재 사진 있음 ${withPhoto} / ${HERBS.length}</span></button>
     </div>
     <div class="actions"><button class="btn" data-go="/settings">설정 · 백업</button></div>
@@ -207,23 +206,20 @@ routes[''] = () => {
 
 /* ================= 플래시카드: 범위 선택 ================= */
 let flashScope = 'all';
-let flashOrder = 'seq';
+const flashOrder = 'seq'; // 시작은 항상 순서대로, 카드 화면의 '랜덤' 버튼으로 섞기
 routes.flash = (args) => {
   if (args[0] === 'run') return flashRun();
   const bm = S.bookmarks[flashScope];
   $app.innerHTML = `${topbar('플래시카드')}
   <div class="page">
-    <div class="section-title">공부 순서</div>
-    <div class="seg" id="order"><button data-o="seq" class="${flashOrder === 'seq' ? 'on' : ''}">순서대로</button><button data-o="rand" class="${flashOrder === 'rand' ? 'on' : ''}">랜덤</button></div>
     <div class="section-title">범위</div>
     <div id="picker">${scopePickerHTML(flashScope)}</div>
     <div style="position:sticky;bottom:0;padding:14px 0 calc(6px + var(--safe-b));background:linear-gradient(transparent,var(--bg) 30%)">
-      ${bm ? `<button class="btn big" id="resume" style="margin-bottom:10px">🔖 북마크에서 이어하기 · ${bm.index + 1}/${bm.deck.length} (${bm.order === 'rand' ? '랜덤' : '순서'})</button>` : ''}
+      ${bm ? `<button class="btn big" id="resume" style="margin-bottom:10px">북마크에서 이어하기 · ${bm.index + 1}/${bm.deck.length} (${bm.order === 'rand' ? '랜덤' : '순서'})</button>` : ''}
       <button class="btn primary big" id="start">시작하기 · ${esc(scopeName(flashScope))}</button>
     </div>
   </div>`;
   $app.querySelector('#picker').onclick = (e) => { const r = e.target.closest('[data-scope]'); if (r) { flashScope = r.dataset.scope; routes.flash([]); } };
-  $app.querySelector('#order').onclick = (e) => { const b = e.target.closest('[data-o]'); if (b) { flashOrder = b.dataset.o; routes.flash([]); } };
   $app.querySelector('#start').onclick = () => {
     const list = herbsInScope(flashScope);
     if (!list.length) return toast('이 범위에 약재가 없어요');
@@ -255,13 +251,12 @@ function flashRun() {
     const bm = S.bookmarks[FC.scope];
     const isBm = bm && bm.index === FC.index && bm.deck.join() === FC.deck.join();
     const ph = photos[photoIdx];
-    const sec = CHAPTERS.find((c) => c.id === herb.chapter);
     $app.innerHTML = `${topbar(esc(scopeName(FC.scope)), {
       back: '/flash',
       sub: `${FC.index + 1} / ${FC.deck.length}`,
-      right: `<button class="iconbtn ${FC.order === 'rand' ? 'on' : ''}" id="rand" title="누를 때마다 새로 섞기">🔀 랜덤</button>
+      right: `<button class="iconbtn ${FC.order === 'rand' ? 'on' : ''}" id="rand" title="누를 때마다 새로 섞기">랜덤</button>
               <button class="iconbtn ${FC.order === 'seq' ? 'on' : ''}" id="seq">순서</button>
-              <button class="iconbtn ${isBm ? 'on' : ''}" id="bm">🔖</button>`,
+              <button class="iconbtn ${isBm ? 'on' : ''}" id="bm">북마크</button>`,
     })}
     <div class="page fc-wrap">
       <div class="fc-progress"><div style="width:${((FC.index + 1) / FC.deck.length) * 100}%"></div></div>
@@ -278,18 +273,15 @@ function flashRun() {
           <div class="fc-back">
             <div class="answer-hanja">${herb.hanja.map(esc).join('<br>')}</div>
             <div class="answer-kor">${esc(korText(herb))}</div>
-            <div class="kv">
-              <div class="k">${originLabel(herb)}</div><div><b>${esc(originText(herb))}</b></div>
-              ${herb.note ? `<div class="k">비고</div><div>${esc(herb.note)}</div>` : ''}
-              <div class="k">목차</div><div class="hanja">${esc(sec.short)} ${esc(sec.section)}</div>
-            </div>
+            <div class="answer-origin"><div class="lbl">${originLabel(herb)}</div><div class="val">${esc(originText(herb))}</div></div>
+            ${herb.note ? `<div class="answer-note">${esc(herb.note)}</div>` : ''}
             ${plants.length ? `<div class="plant-grid">${plants.map((p) => `<figure><img src="${esc(p.url)}" alt=""><figcaption>${esc(p.label || '(이름 없음)')} ${srcTag(p.src)}</figcaption></figure>`).join('')}</div>` : ''}
             <div class="fc-tap">카드를 누르면 사진으로 돌아가요</div>
           </div>`}
       </div>
       <div class="fc-controls">
         <button class="btn" id="prev" ${FC.index === 0 ? 'disabled' : ''}>‹ 이전</button>
-        <button class="btn star ${S.wrong[id] ? 'on' : ''}" id="wrong">${S.wrong[id] ? '★ 오답노트' : '☆ 오답노트'}</button>
+        <button class="btn star ${S.wrong[id] ? 'on' : ''}" id="wrong">${S.wrong[id] ? '오답노트 빼기' : '오답노트 넣기'}</button>
         <button class="btn primary" id="next">${FC.index === FC.deck.length - 1 ? '처음으로' : '다음 ›'}</button>
       </div>
     </div>`;
@@ -305,8 +297,9 @@ function flashRun() {
     $app.querySelector('#next').onclick = () => move(1);
     $app.querySelector('#wrong').onclick = () => { setWrong(id, !S.wrong[id]); toast(S.wrong[id] ? '오답노트에 넣었어요' : '오답노트에서 뺐어요'); draw(); };
     $app.querySelector('#bm').onclick = () => {
-      S.bookmarks[FC.scope] = { index: FC.index, deck: FC.deck.slice(), order: FC.order, at: Date.now() };
-      save(); toast(`북마크 저장 · ${FC.index + 1}번째 카드`); draw();
+      if (isBm) { delete S.bookmarks[FC.scope]; save(); toast('북마크를 해제했어요'); }
+      else { S.bookmarks[FC.scope] = { index: FC.index, deck: FC.deck.slice(), order: FC.order, at: Date.now() }; save(); toast(`북마크 저장 · ${FC.index + 1}번째 카드`); }
+      draw();
     };
     $app.querySelector('#rand').onclick = () => {
       const list = herbsInScope(FC.scope).filter((x) => FC.deck.includes(x.id));
@@ -352,7 +345,7 @@ const TEST_TYPES = {
 };
 let testType = 'kor';
 let testScope = 'all';
-let testOrder = 'rand';
+const testOrder = 'rand'; // 시험 문제는 항상 랜덤
 routes.test = (args) => {
   if (args[0] === 'run') return testRun();
   if (args[0] === 'result') return testResult();
@@ -364,8 +357,6 @@ routes.test = (args) => {
     <div class="list" id="types">${Object.entries(TEST_TYPES).map(([k, t]) => `
       <button class="row ${k === testType ? 'sel' : ''}" data-t="${k}"><span class="check">✓</span><span class="grow"><b>${t.name}</b><br><span class="meta">${t.desc}</span></span></button>`).join('')}
     </div>
-    <div class="section-title">문제 순서</div>
-    <div class="seg" id="order"><button data-o="rand" class="${testOrder === 'rand' ? 'on' : ''}">랜덤</button><button data-o="seq" class="${testOrder === 'seq' ? 'on' : ''}">순서대로</button></div>
     <div class="section-title">범위</div>
     <div id="picker">${scopePickerHTML(testScope)}</div>
     <div style="position:sticky;bottom:0;padding:14px 0 calc(6px + var(--safe-b));background:linear-gradient(transparent,var(--bg) 30%)">
@@ -374,7 +365,6 @@ routes.test = (args) => {
     </div>
   </div>`;
   $app.querySelector('#types').onclick = (e) => { const r = e.target.closest('[data-t]'); if (r) { testType = r.dataset.t; routes.test([]); } };
-  $app.querySelector('#order').onclick = (e) => { const b = e.target.closest('[data-o]'); if (b) { testOrder = b.dataset.o; routes.test([]); } };
   $app.querySelector('#picker').onclick = (e) => { const r = e.target.closest('[data-scope]'); if (r) { testScope = r.dataset.scope; routes.test([]); } };
   $app.querySelector('#start').onclick = () => startTest(testType, testScope, buildQuestions(testType, herbsInScope(testScope), testOrder));
 };
@@ -386,6 +376,7 @@ routes.test = (args) => {
 function buildQuestions(type, herbs, order) {
   const qs = [];
   for (const herb of herbs) {
+    if (type === 'practice') { qs.push({ herbId: herb.id }); continue; }
     const hp = photosOf(herb.id, 'herb');
     if (type === 'origin') {
       const pp = photosOf(herb.id, 'plant');
@@ -418,6 +409,8 @@ function correctText(type, q) {
 
 /* ================= 시험: 실행 ================= */
 let T = null;
+const isHanjaType = (t) => t === 'hanja' || t === 'practice';
+const typeName = (t) => (t === 'practice' ? '한자 연습' : TEST_TYPES[t].name);
 function startTest(type, scope, questions) {
   if (!questions.length) return toast('문제가 없어요');
   T = { type, scope, questions, i: 0, results: [] };
@@ -427,6 +420,7 @@ function testRun() {
   if (!T) return go('/test');
   const q = T.questions[T.i];
   const herb = HERB_BY_ID[q.herbId];
+  const practice = T.type === 'practice';
   const limit = S.settings.timeLimit;
   let left = limit * 1000;
   let timer = null;
@@ -438,15 +432,15 @@ function testRun() {
   if (T.type === 'origin' && q.plantPhoto) photos.push({ url: q.plantPhoto, cap: originLabel(herb).replace('기원', '') || '기원' });
   const prompt = T.type === 'origin'
     ? (q.plantPhoto ? '이 사진의 기원(식물/동물)명은?' : '이 약재의 기원(식물/동물)명은?')
-    : T.type === 'kor' ? '이 약재의 이름은? (한글)' : '이 약재의 이름을 한자로 쓰세요';
+    : T.type === 'kor' ? '이 약재의 이름은? (한글)' : practice ? '한자로 쓰세요' : '이 약재의 이름을 한자로 쓰세요';
 
-  $app.innerHTML = `${topbar(TEST_TYPES[T.type].name, {
+  $app.innerHTML = `${topbar(typeName(T.type), {
     back: null,
     sub: `${T.i + 1} / ${T.questions.length}`,
-    right: `<span class="timer-num" id="tnum">${limit}</span><button class="iconbtn" id="quit">그만</button>`,
+    right: `${practice ? '' : `<span class="timer-num" id="tnum">${limit}</span>`}<button class="iconbtn" id="quit">그만</button>`,
   })}
   <div class="page fc-wrap">
-    <div class="timer" id="tbar"><div style="width:100%"></div></div>
+    ${practice ? `<div class="practice-prompt">${esc(korText(herb))}</div>` : '<div class="timer" id="tbar"><div style="width:100%"></div></div>'}
     <div class="q-photos ${photos.length > 1 ? 'two' : ''}">
       ${photos.map((p) => `<div class="ph"><img src="${esc(p.url)}" alt=""><span class="cap tag">${esc(p.cap)}</span></div>`).join('')}
     </div>
@@ -456,15 +450,15 @@ function testRun() {
   const tbar = $app.querySelector('#tbar');
   const tnum = $app.querySelector('#tnum');
   $app.querySelector('#quit').onclick = async () => {
-    if (await confirmBox('시험을 그만둘까요?', '그만두기')) { stop(); T.results.length ? go('/test/result') : go('/test'); }
+    if (await confirmBox(practice ? '연습을 그만둘까요?' : '시험을 그만둘까요?', '그만두기')) { stop(); T.results.length ? go('/test/result') : go(practice ? '/practice' : '/test'); }
   };
 
-  if (T.type === 'hanja') {
+  if (isHanjaType(T.type)) {
     area.innerHTML = `
       <div class="q-prompt">${prompt}</div>
       <div class="canvas-wrap"><div class="guide"></div><canvas id="pad"></canvas></div>
       <div class="actions">
-        <div class="canvas-tools"><button class="btn" id="undo">↶ 되돌리기</button><button class="btn" id="clear">지우기</button></div>
+        <div class="canvas-tools"><button class="btn" id="undo">되돌리기</button><button class="btn" id="clear">지우기</button></div>
         <button class="btn primary" id="submit">다 썼어요</button>
       </div>`;
     pad = makePad(area.querySelector('#pad'));
@@ -484,14 +478,14 @@ function testRun() {
   }
 
   const t0 = performance.now();
-  timer = setInterval(() => {
+  if (!practice) timer = setInterval(() => {
     left = limit * 1000 - (performance.now() - t0);
     const sec = Math.max(0, Math.ceil(left / 1000));
     tnum.textContent = sec;
     tbar.firstElementChild.style.width = Math.max(0, (left / (limit * 1000)) * 100) + '%';
     const low = left <= 5000;
     tbar.classList.toggle('low', low); tnum.classList.toggle('low', low);
-    if (left <= 0) T.type === 'hanja' ? finishHanja(true) : finishTyped(true);
+    if (left <= 0) isHanjaType(T.type) ? finishHanja(true) : finishTyped(true);
   }, 100);
   const stop = () => { clearInterval(timer); timer = null; };
   cleanup = stop;
@@ -527,17 +521,17 @@ function testRun() {
   }
   function showResult(r) {
     const accepted = correctText(T.type, q);
-    const mine = T.type === 'hanja'
+    const mine = isHanjaType(T.type)
       ? (r.img ? `<div class="compare"><div class="cell"><span class="lbl">내가 쓴 것</span><img src="${r.img}" alt=""></div><div class="cell"><span class="lbl">정답</span><div class="ans">${herb.hanja.map(esc).join('<br>')}</div></div></div>` : '')
       : `<div>내 답: <b>${r.typed ? esc(r.typed) : '(없음)'}</b></div>`;
     area.innerHTML = `
       <div class="result ${r.ok ? 'ok' : 'bad'}">
-        <div class="verdict">${r.ok ? '정답 ✓' : r.timeout ? '시간 초과 ✗' : '오답 ✗'}</div>
+        <div class="verdict">${r.ok ? '정답' : r.timeout ? '시간 초과' : '오답'}</div>
         ${mine}
-        <div>정답: <b class="${T.type === 'hanja' ? 'hanja' : ''}" style="font-size:20px">${esc(accepted)}</b></div>
+        <div>정답: <b class="${isHanjaType(T.type) ? 'hanja' : ''}" style="font-size:20px">${esc(accepted)}</b></div>
         <div class="hint" style="margin:0"><span class="hanja">${esc(hanjaText(herb))}</span> (${esc(korText(herb))}) · ${originLabel(herb)}: ${esc(originText(herb))}</div>
         <div class="actions" style="margin-top:4px">
-          ${!r.ok && T.type !== 'hanja' && r.typed ? '<button class="btn" id="override">맞은 걸로 처리</button>' : ''}
+          ${!r.ok && !isHanjaType(T.type) && r.typed ? '<button class="btn" id="override">맞은 걸로 처리</button>' : ''}
           <button class="btn primary" id="next">${T.i === T.questions.length - 1 ? '결과 보기' : '다음 문제 ›'}</button>
         </div>
       </div>`;
@@ -558,32 +552,56 @@ function testRun() {
   }
 }
 
-/* 손글씨 패드 (애플펜슬 사용 시 손가락/손바닥 터치는 무시) */
+/* 손글씨 패드
+   - 애플펜슬을 한 번 쓰면 그 뒤로는 손가락/손바닥 터치 무시
+   - 굵기 일정 (필압 무시)
+   - 흔들림 보정: 입력 좌표를 부드럽게 따라가게(지수 평활) + 곡선으로 이어 그리기 */
 let penSeen = false;
+const PEN_WIDTH = 5;      // 선 굵기 (px)
+const PEN_SMOOTH = 0.25;  // 0~1, 작을수록 더 부드럽고 살짝 늦게 따라옴
+const PEN_MIN_DIST = 1.2; // 이보다 가까운 점은 버림 (떨림 제거)
 function makePad(canvas) {
   const ctx = canvas.getContext('2d');
   let strokes = [];
   let cur = null;
+  let last = null;   // 평활된 마지막 좌표
   let locked = false;
+  let raf = 0;
   const dpr = window.devicePixelRatio || 1;
   const resize = () => {
     const r = canvas.getBoundingClientRect();
     canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr);
     redraw();
   };
-  const width = (p) => (p > 0 && p !== 0.5 ? 2 + p * 7 : 4.5) * dpr;
-  function seg(a, b) {
-    ctx.lineWidth = width(b[2]); ctx.beginPath(); ctx.moveTo(a[0] * dpr, a[1] * dpr); ctx.lineTo(b[0] * dpr, b[1] * dpr); ctx.stroke();
+  function drawStroke(c, s, scale) {
+    c.beginPath();
+    if (s.length === 1) {
+      c.arc(s[0][0] * scale, s[0][1] * scale, (PEN_WIDTH * scale) / 2, 0, Math.PI * 2);
+      c.fill();
+      return;
+    }
+    c.moveTo(s[0][0] * scale, s[0][1] * scale);
+    for (let i = 1; i < s.length - 1; i++) {
+      const mx = (s[i][0] + s[i + 1][0]) / 2, my = (s[i][1] + s[i + 1][1]) / 2;
+      c.quadraticCurveTo(s[i][0] * scale, s[i][1] * scale, mx * scale, my * scale);
+    }
+    const e = s[s.length - 1];
+    c.lineTo(e[0] * scale, e[1] * scale);
+    c.stroke();
+  }
+  function style(c, scale) {
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    c.strokeStyle = '#111'; c.fillStyle = '#111';
+    c.lineWidth = PEN_WIDTH * scale;
   }
   function redraw() {
+    raf = 0;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#111';
-    for (const s of strokes) {
-      if (s.length === 1) seg(s[0], [s[0][0] + 0.1, s[0][1] + 0.1, s[0][2]]);
-      for (let i = 1; i < s.length; i++) seg(s[i - 1], s[i]);
-    }
+    style(ctx, dpr);
+    for (const s of strokes) drawStroke(ctx, s, dpr);
   }
-  const pos = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top, e.pressure]; };
+  const schedule = () => { if (!raf) raf = requestAnimationFrame(redraw); };
+  const pos = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   const accept = (e) => {
     if (e.pointerType === 'pen') penSeen = true;
     return !(penSeen && e.pointerType === 'touch');
@@ -591,36 +609,52 @@ function makePad(canvas) {
   canvas.addEventListener('pointerdown', (e) => {
     if (locked || !accept(e)) return;
     e.preventDefault(); canvas.setPointerCapture(e.pointerId);
-    cur = [pos(e)]; strokes.push(cur); redraw();
+    last = pos(e);
+    cur = [last.slice()]; strokes.push(cur); schedule();
   });
   canvas.addEventListener('pointermove', (e) => {
     if (!cur || locked || !accept(e)) return;
     e.preventDefault();
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
-    ctx.lineCap = 'round'; ctx.strokeStyle = '#111';
-    for (const ev of evs) { const p = pos(ev); seg(cur[cur.length - 1], p); cur.push(p); }
+    for (const ev of evs) {
+      const p = pos(ev);
+      last = [last[0] + (p[0] - last[0]) * PEN_SMOOTH, last[1] + (p[1] - last[1]) * PEN_SMOOTH];
+      const prev = cur[cur.length - 1];
+      if (Math.hypot(last[0] - prev[0], last[1] - prev[1]) >= PEN_MIN_DIST) cur.push(last.slice());
+    }
+    schedule();
   });
-  const end = () => { cur = null; };
+  const end = (e) => {
+    if (!cur) return;
+    // 펜을 뗀 위치까지 선을 이어 줌 (평활 때문에 끝이 짧아지는 것 방지)
+    if (e && e.type === 'pointerup') {
+      const p = pos(e), prev = cur[cur.length - 1];
+      if (Math.hypot(p[0] - prev[0], p[1] - prev[1]) >= PEN_MIN_DIST) cur.push(p);
+    }
+    cur = null; schedule();
+  };
   canvas.addEventListener('pointerup', end);
   canvas.addEventListener('pointercancel', end);
   canvas.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
   resize();
   window.addEventListener('resize', resize);
   return {
-    undo() { strokes.pop(); redraw(); },
-    clear() { strokes = []; redraw(); },
+    undo() { strokes.pop(); schedule(); },
+    clear() { strokes = []; schedule(); },
     isEmpty: () => strokes.length === 0,
     lock() { locked = true; window.removeEventListener('resize', resize); },
     toDataURL() {
       // 쓴 부분만 잘라서 흰 배경 이미지로
       const pts = strokes.flat();
-      const pad = 16;
-      const x0 = Math.max(0, Math.min(...pts.map((p) => p[0])) - pad), y0 = Math.max(0, Math.min(...pts.map((p) => p[1])) - pad);
-      const x1 = Math.max(...pts.map((p) => p[0])) + pad, y1 = Math.max(...pts.map((p) => p[1])) + pad;
+      const m = 16 + PEN_WIDTH;
+      const x0 = Math.min(...pts.map((p) => p[0])) - m, y0 = Math.min(...pts.map((p) => p[1])) - m;
+      const x1 = Math.max(...pts.map((p) => p[0])) + m, y1 = Math.max(...pts.map((p) => p[1])) + m;
       const c = document.createElement('canvas');
-      c.width = (x1 - x0) * dpr; c.height = (y1 - y0) * dpr;
+      c.width = Math.round((x1 - x0) * dpr); c.height = Math.round((y1 - y0) * dpr);
       const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height);
-      cx.drawImage(canvas, x0 * dpr, y0 * dpr, c.width, c.height, 0, 0, c.width, c.height);
+      cx.translate(-x0 * dpr, -y0 * dpr);
+      style(cx, dpr);
+      for (const s of strokes) drawStroke(cx, s, dpr);
       return c.toDataURL('image/png');
     },
   };
@@ -631,13 +665,13 @@ function testResult() {
   if (!T) return go('/test');
   const n = T.results.length, ok = T.results.filter((r) => r.ok).length;
   const wrongs = T.results.filter((r) => !r.ok);
-  $app.innerHTML = `${topbar('시험 결과', { back: '/test' })}
+  $app.innerHTML = `${topbar(T.type === 'practice' ? '연습 결과' : '시험 결과', { back: T.type === 'practice' ? '/practice' : '/test' })}
   <div class="page">
-    <div class="score"><div class="big">${ok} / ${n}</div><div class="hint">${TEST_TYPES[T.type].name} · ${esc(scopeName(T.scope))}${n < T.questions.length ? ` · ${T.questions.length}문제 중 ${n}문제 풂` : ''}</div></div>
+    <div class="score"><div class="big">${ok} / ${n}</div><div class="hint">${typeName(T.type)} · ${esc(scopeName(T.scope))}${n < T.questions.length ? ` · ${T.questions.length}문제 중 ${n}문제 풂` : ''}</div></div>
     ${wrongs.length ? `<div class="section-title">틀린 문제 ${wrongs.length}개${S.settings.autoWrong ? ' · 오답노트에 자동 추가됨' : ''}</div>
     <div class="list">${wrongs.map((r) => {
       const herb = HERB_BY_ID[r.q.herbId];
-      return `<div class="row"><span class="grow"><b class="hanja" style="font-size:20px">${esc(hanjaText(herb))}</b> ${esc(korText(herb))}<br><span class="meta">${T.type === 'origin' ? '정답: ' + esc(correctText('origin', r.q)) + ' · ' : ''}${r.timeout ? '시간 초과' : T.type === 'hanja' ? '직접 채점 오답' : '내 답: ' + esc(r.typed || '(없음)')}</span></span></div>`;
+      return `<div class="row"><span class="grow"><b class="hanja" style="font-size:20px">${esc(hanjaText(herb))}</b> ${esc(korText(herb))}<br><span class="meta">${T.type === 'origin' ? '정답: ' + esc(correctText('origin', r.q)) + ' · ' : ''}${r.timeout ? '시간 초과' : isHanjaType(T.type) ? '직접 채점 오답' : '내 답: ' + esc(r.typed || '(없음)')}</span></span></div>`;
     }).join('')}</div>` : '<p class="hint" style="text-align:center">모두 맞았어요!</p>'}
     <div class="actions">
       ${wrongs.length ? '<button class="btn primary" id="retry">틀린 문제만 다시</button>' : ''}
@@ -649,6 +683,23 @@ function testResult() {
   if (rt) rt.onclick = () => startTest(T.type, T.scope, shuffle(wrongs.map((r) => r.q)));
   $app.querySelector('#again').onclick = () => startTest(T.type, T.scope, buildQuestions(T.type, herbsInScope(T.scope), testOrder));
 }
+
+/* ================= 한자 연습 (시간 제한 없음) ================= */
+let practiceScope = 'all';
+routes.practice = () => {
+  const n = herbsInScope(practiceScope).length;
+  $app.innerHTML = `${topbar('한자 연습')}
+  <div class="page">
+    <p class="hint">한글 약재 이름을 보고 한자를 펜으로 쓴 다음, 정답과 비교해 직접 채점해요. 시간 제한은 없어요.</p>
+    <div class="section-title">범위</div>
+    <div id="picker">${scopePickerHTML(practiceScope)}</div>
+    <div style="position:sticky;bottom:0;padding:14px 0 calc(6px + var(--safe-b));background:linear-gradient(transparent,var(--bg) 30%)">
+      <button class="btn primary big" id="start" ${n ? '' : 'disabled'}>${n ? `${n}문제 시작` : '이 범위에 약재가 없어요'}</button>
+    </div>
+  </div>`;
+  $app.querySelector('#picker').onclick = (e) => { const r = e.target.closest('[data-scope]'); if (r) { practiceScope = r.dataset.scope; routes.practice(); } };
+  $app.querySelector('#start').onclick = () => startTest('practice', practiceScope, buildQuestions('practice', herbsInScope(practiceScope), 'rand'));
+};
 
 /* ================= 오답노트 ================= */
 routes.wrong = () => {
@@ -663,9 +714,9 @@ routes.wrong = () => {
     <div class="section-title">약재 목록 · 외웠으면 빼기를 누르세요</div>
     <div class="list">${list.map((x) => {
       const st = S.stats[x.id];
-      return `<div class="row"><span class="grow"><b class="hanja" style="font-size:20px">${esc(hanjaText(x))}</b> ${esc(korText(x))}<br><span class="meta">${originLabel(x)}: ${esc(originText(x))}${st ? ` · 시험 ${st.c}✓ ${st.w}✗` : ''}</span></span><button class="iconbtn" data-rm="${esc(x.id)}">빼기</button></div>`;
+      return `<div class="row"><span class="grow"><b class="hanja" style="font-size:20px">${esc(hanjaText(x))}</b> ${esc(korText(x))}<br><span class="meta">${originLabel(x)}: ${esc(originText(x))}${st ? ` · 시험 ${st.c}회 맞음 ${st.w}회 틀림` : ''}</span></span><button class="iconbtn" data-rm="${esc(x.id)}">빼기</button></div>`;
     }).join('')}</div>
-    <div class="actions"><button class="btn danger" id="clearall">오답노트 비우기</button></div>` : '<p class="hint" style="text-align:center;margin-top:40px">오답노트가 비어 있어요.<br>플래시카드에서 ☆를 누르거나, 시험에서 틀리면 여기에 모여요.</p>'}
+    <div class="actions"><button class="btn danger" id="clearall">오답노트 비우기</button></div>` : '<p class="hint" style="text-align:center;margin-top:40px">오답노트가 비어 있어요.<br>플래시카드에서 [오답노트 넣기]를 누르거나, 시험에서 틀리면 여기에 모여요.</p>'}
   </div>`;
   $app.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => { setWrong(b.dataset.rm, false); routes.wrong(); }));
   const s = $app.querySelector('#study'); if (s) s.onclick = () => { flashScope = 'wrong'; go('/flash'); };
@@ -817,6 +868,7 @@ routes.settings = () => {
     </div>
     <div class="section-title">기타</div>
     <div class="list">
+      <button class="row" data-go="/wrong"><span class="grow">오답노트 관리 (${Object.keys(S.wrong).length}개)</span><span class="meta">›</span></button>
       <button class="row" id="resetStats"><span class="grow">시험 기록 초기화</span></button>
       <button class="row" id="resetBm"><span class="grow">북마크 모두 지우기</span></button>
     </div>
@@ -933,7 +985,7 @@ async function unzip(u8) {
 }
 
 /* ---------------- 시작 ---------------- */
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 (async function init() {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   await loadLocalPhotos();
