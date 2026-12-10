@@ -256,3 +256,16 @@ body.exam-mode #app { height: var(--vvh, 100dvh); min-height: 0; overflow: hidde
   .exam .compare .cell img { max-height: 30vh; }
   .exam .compare .cell .ans { font-size: 56px; }
 }
+
+/* 플래시카드: 같이 보기 / 기원식물 */
+.photo-pair { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: #1b1d1b; }
+.photo-pair .photo-stage { min-height: 52vh; }
+.photo-pair .photo-stage img { max-height: 62vh; }
+.photo-stage .stage-cap { position: absolute; top: 10px; right: 10px; background: rgba(0,0,0,.6); color: #fff; font-size: 14px; font-weight: 700; padding: 3px 10px; border-radius: 99px; }
+.photo-pair .photo-stage .src { top: 44px; right: 10px; left: auto; }
+.photo-pair .photo-stage .nav { width: 40px; height: 40px; }
+@media (max-width: 600px) { .photo-pair { grid-template-columns: 1fr; } .photo-pair .photo-stage { min-height: 30vh; } .photo-pair .photo-stage img { max-height: 32vh; } }
+.answer-origin .val.big { font-size: 44px; }
+.answer-sub { font-size: 26px; color: var(--muted); font-weight: 600; }
+.answer-sub .hanja { font-family: var(--hanja); color: var(--ink); font-size: 32px; }
+.back-thumb { max-width: 60%; max-height: 32vh; object-fit: contain; border-radius: 12px; }

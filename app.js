@@ -220,52 +220,110 @@ routes[''] = () => {
 
 /* ================= 플래시카드: 범위 선택 ================= */
 let flashScope = 'all';
+let flashMode = 'herb';  // 'herb' 약재 사진 | 'plant' 기원식물 사진 | 'both' 같이
 const flashOrder = 'seq'; // 시작은 항상 순서대로, 카드 화면의 '랜덤' 버튼으로 섞기
+const FLASH_MODES = { herb: '약재', plant: '기원식물', both: '같이 보기' };
+const bmKey = (scope, mode) => (mode === 'herb' ? scope : `${scope}|${mode}`);
+// 카드 = 약재 모드/같이 모드: 약재 id, 기원식물 모드: "약재id\t사진id" (식물 사진 1장 = 카드 1장)
+const plantPhotoKey = (p) => p.file || p.id;
+function flashCards(scope, mode) {
+  const list = herbsInScope(scope);
+  if (mode !== 'plant') return list.map((x) => x.id);
+  const out = [];
+  for (const h of list) for (const p of photosOf(h.id, 'plant')) out.push(`${h.id}\t${plantPhotoKey(p)}`);
+  return out;
+}
+const cardHerbId = (card) => card.split('\t')[0];
 routes.flash = (args) => {
   if (args[0] === 'run') return flashRun();
-  const bm = S.bookmarks[flashScope];
+  const bm = S.bookmarks[bmKey(flashScope, flashMode)];
+  const n = flashCards(flashScope, flashMode).length;
   $app.innerHTML = `${topbar('플래시카드')}
   <div class="page">
+    <div class="section-title">볼 사진</div>
+    <div class="seg" id="mode">${Object.entries(FLASH_MODES).map(([k, v]) => `<button data-m="${k}" class="${flashMode === k ? 'on' : ''}">${v}</button>`).join('')}</div>
+    <p class="hint">${flashMode === 'herb' ? '약재 사진을 보고 약재명·기원식물 맞히기' : flashMode === 'plant' ? '식물 사진을 보고 기원식물 이름 맞히기 (식물 사진 1장 = 카드 1장)' : '약재 사진과 식물 사진을 함께 보기'}</p>
     <div class="section-title">범위</div>
     <div id="picker">${scopePickerHTML(flashScope)}</div>
     <div style="position:sticky;bottom:0;padding:14px 0 calc(6px + var(--safe-b));background:linear-gradient(transparent,var(--bg) 30%)">
       ${bm ? `<button class="btn big" id="resume" style="margin-bottom:10px">북마크에서 이어하기 · ${bm.index + 1}/${bm.deck.length} (${bm.order === 'rand' ? '랜덤' : '순서'})</button>` : ''}
-      <button class="btn primary big" id="start">시작하기 · ${esc(scopeName(flashScope))}</button>
+      <button class="btn primary big" id="start" ${n ? '' : 'disabled'}>${n ? `시작하기 · ${esc(scopeName(flashScope))} · ${n}장` : '이 범위에 카드가 없어요'}</button>
     </div>
   </div>`;
-  $app.querySelector('#picker').onclick = (e) => { const r = e.target.closest('[data-scope]'); if (r) { flashScope = r.dataset.scope; routes.flash([]); } };
+  $app.querySelector('#mode').onclick = (e) => { const b = e.target.closest('[data-m]'); if (b) { flashMode = b.dataset.m; routes.flash([]); } };
+  $app.querySelector('#picker').onclick = (e) => { const r = e.target.closest('[data-scope]'); if (r) { const y = window.scrollY; flashScope = r.dataset.scope; routes.flash([]); window.scrollTo(0, y); } };
   $app.querySelector('#start').onclick = () => {
-    const list = herbsInScope(flashScope);
-    if (!list.length) return toast('이 범위에 약재가 없어요');
-    FC = { scope: flashScope, order: flashOrder, deck: makeDeck(list, flashOrder), index: 0 };
+    const deck = flashCards(flashScope, flashMode);
+    if (!deck.length) return toast('이 범위에 카드가 없어요');
+    FC = { scope: flashScope, mode: flashMode, order: flashOrder, deck, index: 0 };
     go('/flash/run');
   };
   const r = $app.querySelector('#resume');
   if (r) r.onclick = () => {
-    const valid = bm.deck.filter((id) => HERB_BY_ID[id]);
-    FC = { scope: flashScope, order: bm.order, deck: valid, index: Math.min(bm.index, valid.length - 1) };
+    const all = new Set(flashCards(flashScope, flashMode));
+    const valid = bm.deck.filter((c) => all.has(c));
+    if (!valid.length) return toast('북마크한 카드가 없어졌어요');
+    FC = { scope: flashScope, mode: flashMode, order: bm.order, deck: valid, index: Math.min(bm.index, valid.length - 1) };
     go('/flash/run');
   };
 };
-const makeDeck = (list, order) => (order === 'rand' ? shuffle(list.map((x) => x.id)) : list.map((x) => x.id));
 
 /* ================= 플래시카드: 실행 ================= */
 let FC = null;
 function flashRun() {
   if (!FC || !FC.deck.length) return go('/flash');
+  const mode = FC.mode || 'herb';
+  const key = bmKey(FC.scope, mode);
   let flipped = false;
-  let photoIdx = 0;
+  let herbIdx = 0;
+  let plantIdx = 0;
+
+  const stage = (list, idx, which, cap) => {
+    const ph = list[idx];
+    return `<div class="photo-stage">
+      ${ph ? `<img src="${esc(ph.url)}" alt="">` : `<div class="nophoto">${cap ? esc(cap) + ' ' : ''}사진이 아직 없어요</div>`}
+      ${cap ? `<span class="stage-cap">${esc(cap)}</span>` : ''}
+      ${ph && ph.src === 'pdf' ? `<span class="src">${srcTag(ph.src)}</span>` : ''}
+      ${list.length > 1 ? `<button class="nav l" data-p="-1" data-w="${which}">‹</button><button class="nav r" data-p="1" data-w="${which}">›</button><span class="count">${idx + 1}/${list.length}</span>` : ''}
+    </div>`;
+  };
 
   const draw = () => {
-    const id = FC.deck[FC.index];
+    const card = FC.deck[FC.index];
+    const id = cardHerbId(card);
     const herb = HERB_BY_ID[id];
     const photos = photosOf(id, 'herb');
     const plants = photosOf(id, 'plant');
-    photoIdx = Math.min(photoIdx, Math.max(0, photos.length - 1));
-    const bm = S.bookmarks[FC.scope];
+    herbIdx = Math.min(herbIdx, Math.max(0, photos.length - 1));
+    plantIdx = Math.min(plantIdx, Math.max(0, plants.length - 1));
+    const thePlant = mode === 'plant' ? plants.find((p) => plantPhotoKey(p) === card.split('\t')[1]) : null;
+    const bm = S.bookmarks[key];
     const isBm = bm && bm.index === FC.index && bm.deck.join() === FC.deck.join();
-    const ph = photos[photoIdx];
-    $app.innerHTML = `${topbar(esc(scopeName(FC.scope)), {
+
+    let front;
+    if (mode === 'plant') front = stage(thePlant ? [thePlant] : [], 0, 'p', '');
+    else if (mode === 'both') front = `<div class="photo-pair">${stage(photos, herbIdx, 'h', '약재')}${stage(plants, plantIdx, 'p', herb.originKind === '식물' ? '식물' : '기원')}</div>`;
+    else front = stage(photos, herbIdx, 'h', '');
+
+    const back = mode === 'plant' ? `
+          <div class="fc-back">
+            ${thePlant ? `<img class="back-thumb" src="${esc(thePlant.url)}" alt="">` : ''}
+            <div class="answer-origin"><div class="lbl">${originLabel(herb)}</div><div class="val big">${esc(thePlant ? plantCaption(herb, thePlant) : originText(herb))}</div></div>
+            <div class="answer-sub"><span class="hanja">${esc(hanjaText(herb))}</span> ${esc(korText(herb))}</div>
+            ${thePlant && thePlant.label && herb.origins.length > 1 ? `<div class="answer-note">이 약재의 기원 전체: ${esc(originText(herb))}</div>` : ''}
+            ${herb.note ? `<div class="answer-note">${esc(herb.note)}</div>` : ''}
+            <div class="fc-tap">카드를 누르면 사진으로 돌아가요</div>
+          </div>` : `
+          <div class="fc-back">
+            <div class="answer-hanja">${herb.hanja.map(esc).join('<br>')}</div>
+            <div class="answer-kor">${esc(korText(herb))}</div>
+            <div class="answer-origin"><div class="lbl">${originLabel(herb)}</div><div class="val">${esc(originText(herb))}</div></div>
+            ${herb.note ? `<div class="answer-note">${esc(herb.note)}</div>` : ''}
+            ${plants.length ? `<div class="plant-grid">${plants.map((p) => `<figure><img src="${esc(p.url)}" alt=""><figcaption>${esc(plantCaption(herb, p))} ${srcTag(p.src)}</figcaption></figure>`).join('')}</div>` : ''}
+            <div class="fc-tap">카드를 누르면 사진으로 돌아가요</div>
+          </div>`;
+
+    $app.innerHTML = `${topbar(esc(scopeName(FC.scope)) + (mode === 'herb' ? '' : ` · ${FLASH_MODES[mode]}`), {
       back: '/flash',
       sub: `${FC.index + 1} / ${FC.deck.length}`,
       right: `<button class="iconbtn ${FC.order === 'rand' ? 'on' : ''}" id="rand" title="누를 때마다 새로 섞기">랜덤</button>
@@ -275,23 +333,7 @@ function flashRun() {
     <div class="page fc-wrap">
       <div class="fc-progress"><div style="width:${((FC.index + 1) / FC.deck.length) * 100}%"></div></div>
       <div class="fc-card" id="card">
-        ${!flipped ? `
-          <div class="fc-front">
-            <div class="photo-stage">
-              ${ph ? `<img src="${esc(ph.url)}" alt="">` : `<div class="nophoto">사진이 아직 없어요<br><small>사진 등록에서 추가해 주세요</small></div>`}
-              ${ph ? `<span class="src">${srcTag(ph.src)}</span>` : ''}
-              ${photos.length > 1 ? `<button class="nav l" data-p="-1">‹</button><button class="nav r" data-p="1">›</button><span class="count">${photoIdx + 1}/${photos.length}</span>` : ''}
-            </div>
-            <div class="fc-tap">카드를 누르면 정답이 보여요</div>
-          </div>` : `
-          <div class="fc-back">
-            <div class="answer-hanja">${herb.hanja.map(esc).join('<br>')}</div>
-            <div class="answer-kor">${esc(korText(herb))}</div>
-            <div class="answer-origin"><div class="lbl">${originLabel(herb)}</div><div class="val">${esc(originText(herb))}</div></div>
-            ${herb.note ? `<div class="answer-note">${esc(herb.note)}</div>` : ''}
-            ${plants.length ? `<div class="plant-grid">${plants.map((p) => `<figure><img src="${esc(p.url)}" alt=""><figcaption>${esc(plantCaption(herb, p))} ${srcTag(p.src)}</figcaption></figure>`).join('')}</div>` : ''}
-            <div class="fc-tap">카드를 누르면 사진으로 돌아가요</div>
-          </div>`}
+        ${!flipped ? `<div class="fc-front">${front}<div class="fc-tap">카드를 누르면 정답이 보여요</div></div>` : back}
       </div>
       <div class="fc-controls">
         <button class="btn" id="prev" ${FC.index === 0 ? 'disabled' : ''}>‹ 이전</button>
@@ -300,36 +342,42 @@ function flashRun() {
       </div>
     </div>`;
 
-    const card = $app.querySelector('#card');
-    card.addEventListener('click', (e) => {
+    const cardEl = $app.querySelector('#card');
+    cardEl.addEventListener('click', (e) => {
       const nav = e.target.closest('[data-p]');
-      if (nav) { e.stopPropagation(); photoIdx = (photoIdx + Number(nav.dataset.p) + photos.length) % photos.length; draw(); return; }
+      if (nav) {
+        e.stopPropagation();
+        const d = Number(nav.dataset.p);
+        if (nav.dataset.w === 'p') plantIdx = (plantIdx + d + plants.length) % plants.length;
+        else herbIdx = (herbIdx + d + photos.length) % photos.length;
+        draw(); return;
+      }
       flipped = !flipped; draw();
     });
-    swipe(card, (dir) => move(dir));
+    swipe(cardEl, (dir) => move(dir));
     $app.querySelector('#prev').onclick = () => move(-1);
     $app.querySelector('#next').onclick = () => move(1);
     $app.querySelector('#wrong').onclick = () => { setWrong(id, !S.wrong[id]); toast(S.wrong[id] ? '오답노트에 넣었어요' : '오답노트에서 뺐어요'); draw(); };
     $app.querySelector('#bm').onclick = () => {
-      if (isBm) { delete S.bookmarks[FC.scope]; save(); toast('북마크를 해제했어요'); }
-      else { S.bookmarks[FC.scope] = { index: FC.index, deck: FC.deck.slice(), order: FC.order, at: Date.now() }; save(); toast(`북마크 저장 · ${FC.index + 1}번째 카드`); }
+      if (isBm) { delete S.bookmarks[key]; save(); toast('북마크를 해제했어요'); }
+      else { S.bookmarks[key] = { index: FC.index, deck: FC.deck.slice(), order: FC.order, at: Date.now() }; save(); toast(`북마크 저장 · ${FC.index + 1}번째 카드`); }
       draw();
     };
     $app.querySelector('#rand').onclick = () => {
-      const list = herbsInScope(FC.scope).filter((x) => FC.deck.includes(x.id));
-      FC.deck = shuffle(list.map((x) => x.id)); FC.order = 'rand'; FC.index = 0; flipped = false; photoIdx = 0;
+      FC.deck = shuffle(FC.deck.slice()); FC.order = 'rand'; FC.index = 0; flipped = false; herbIdx = 0; plantIdx = 0;
       toast('새로 섞었어요'); draw();
     };
     $app.querySelector('#seq').onclick = () => {
       const cur = FC.deck[FC.index];
-      FC.deck = FC.deck.slice().sort((a, b) => HERB_BY_ID[a].order - HERB_BY_ID[b].order);
-      FC.order = 'seq'; FC.index = FC.deck.indexOf(cur); draw();
+      const have = new Set(FC.deck);
+      FC.deck = flashCards(FC.scope, mode).filter((c) => have.has(c));
+      FC.order = 'seq'; FC.index = Math.max(0, FC.deck.indexOf(cur)); draw();
     };
   };
   const move = (d) => {
     if (d > 0 && FC.index === FC.deck.length - 1) FC.index = 0;
     else FC.index = Math.max(0, Math.min(FC.deck.length - 1, FC.index + d));
-    flipped = false; photoIdx = 0; draw();
+    flipped = false; herbIdx = 0; plantIdx = 0; draw();
   };
   const onKey = (e) => {
     if (e.key === 'ArrowRight') move(1);
@@ -355,7 +403,7 @@ function swipe(el, cb) {
 const TEST_TYPES = {
   kor: { name: '약재명 · 한글', desc: '약재 사진을 보고 약재 이름을 타이핑' },
   hanja: { name: '약재명 · 한자', desc: '약재 사진을 보고 펜으로 한자를 쓰고 직접 채점' },
-  origin: { name: '기원식물명 · 한글', desc: '약재(+식물) 사진을 보고 기원식물 이름을 타이핑' },
+  origin: { name: '기원식물명 · 한글', desc: '식물 사진만 보고 기원식물 이름을 타이핑' },
 };
 let testType = 'kor';
 let testScope = 'all';   // 여러 개 선택 가능 (쉼표로 연결)
@@ -385,7 +433,7 @@ routes.test = (args) => {
     <div class="section-title">범위 · 여러 개 선택 가능</div>
     <div id="picker">${scopePickerHTML(testScope)}</div>
     <div style="position:sticky;bottom:0;padding:14px 0 calc(6px + var(--safe-b));background:linear-gradient(transparent,var(--bg) 30%)">
-      <p class="hint" style="text-align:center">${esc(scopeName(testScope))} · 출제 가능 ${qs.length}문제${skipped > 0 ? ` · 사진 없는 약재 ${skipped}개 제외` : ''}</p>
+      <p class="hint" style="text-align:center">${esc(scopeName(testScope))} · 출제 가능 ${qs.length}문제${skipped > 0 ? ` · ${testType === 'origin' ? '식물 ' : ''}사진 없는 약재 ${skipped}개 제외` : ''}</p>
       <button class="btn primary big" id="start" ${qs.length ? '' : 'disabled'}>${qs.length ? `${n}문제 시작 · ${S.settings.timeLimit}초 제한` : '출제할 수 있는 문제가 없어요 (사진 필요)'}</button>
     </div>
   </div>`;
@@ -397,8 +445,8 @@ routes.test = (args) => {
 
 /* 문제 만들기
    - 약재명: 약재 사진이 있는 약재마다 1문제 (약재 사진만 보여줌)
-   - 기원식물: 식물 사진이 있으면 식물 사진 1장마다 1문제 (약재 사진 + 그 식물 사진 → 그 식물 이름이 정답)
-               식물 사진이 없으면 약재 사진만 보여주고 기원 중 아무거나 맞으면 정답 */
+   - 기원식물: 식물 사진 1장마다 1문제 (식물 사진만 보여줌 → 그 식물 이름이 정답)
+               식물 사진이 없는 약재는 기원식물 시험에서 빠짐 */
 function buildQuestions(type, herbs, order) {
   const qs = [];
   for (const herb of herbs) {
@@ -406,8 +454,7 @@ function buildQuestions(type, herbs, order) {
     const hp = photosOf(herb.id, 'herb');
     if (type === 'origin') {
       const pp = photosOf(herb.id, 'plant');
-      if (pp.length) for (const p of pp) qs.push({ herbId: herb.id, herbPhoto: hp.length ? pick(hp).url : null, plantPhoto: p.url, label: p.label });
-      else if (hp.length) qs.push({ herbId: herb.id, herbPhoto: pick(hp).url, plantPhoto: null, label: null });
+      for (const p of pp) qs.push({ herbId: herb.id, herbPhoto: null, plantPhoto: p.url, label: p.label });
     } else if (hp.length) {
       qs.push({ herbId: herb.id, herbPhoto: pick(hp).url });
     }
@@ -1029,7 +1076,7 @@ window.addEventListener('resize', setViewportHeight);
 setViewportHeight();
 
 /* ---------------- 시작 ---------------- */
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.5.0';
 (async function init() {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   await loadLocalPhotos();
