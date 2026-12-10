@@ -171,7 +171,7 @@ function scopePickerHTML(selected) {
   }
   html += `</div><div class="section-title">이름 유형별</div><div class="list">`;
   for (const k of [1, 2, 3]) html += row('type:' + k, window.NAME_TYPES[k]);
-  html += `</div><div class="section-title">모양(약용부위)별 · 단원과 같이 고르면 그 단원 안에서만</div><div class="list">`;
+  html += `</div><div class="section-title">비슷한 약재 구별 · 단원과 같이 고르면 그 단원 안에서만</div><div class="list">`;
   for (const p of window.PARTS) html += row('part:' + p.key, p.name);
   return html + '</div>';
 }
@@ -1097,7 +1097,7 @@ window.addEventListener('resize', setViewportHeight);
 setViewportHeight();
 
 /* ---------------- 시작 ---------------- */
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.6.1';
 (async function init() {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   await loadLocalPhotos();
