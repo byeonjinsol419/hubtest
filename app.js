@@ -121,7 +121,12 @@ for (const c of CHAPTERS) {
   if (!g) CHAPTER_GROUPS.push((g = { key, name: c.chapter, sections: [] }));
   g.sections.push(c);
 }
+// 범위 여러 개는 쉼표로 이어 붙임 (예: 'ch:c1,ch:c2') → 합집합
 function herbsInScope(scope) {
+  if (scope.includes(',')) {
+    const ids = new Set(scope.split(',').flatMap((s1) => herbsInScope(s1).map((x) => x.id)));
+    return HERBS.filter((x) => ids.has(x.id));
+  }
   if (scope === 'all') return HERBS;
   if (scope === 'wrong') return HERBS.filter((x) => S.wrong[x.id]);
   const [t, v] = scope.split(':');
@@ -131,6 +136,7 @@ function herbsInScope(scope) {
   return HERBS;
 }
 function scopeName(scope) {
+  if (scope.includes(',')) return scope.split(',').map(scopeName).join(' + ');
   if (scope === 'all') return '전체 약재';
   if (scope === 'wrong') return '오답노트';
   const [t, v] = scope.split(':');
@@ -142,7 +148,7 @@ function scopeName(scope) {
 function scopePickerHTML(selected) {
   const row = (scope, label, cls = '') => {
     const n = herbsInScope(scope).length;
-    return `<button class="row ${cls} ${scope === selected ? 'sel' : ''}" data-scope="${scope}"><span class="check">✓</span><span class="grow">${label}</span><span class="meta">${n}개</span></button>`;
+    return `<button class="row ${cls} ${selected.split(',').includes(scope) ? 'sel' : ''}" data-scope="${scope}"><span class="check">✓</span><span class="grow">${label}</span><span class="meta">${n}개</span></button>`;
   };
   let html = `<div class="list">${row('all', '<b>전체 약재</b>')}${row('wrong', '오답노트')}</div>`;
   html += `<div class="section-title">목차별</div><div class="list">`;
@@ -352,12 +358,21 @@ const TEST_TYPES = {
   origin: { name: '기원식물명 · 한글', desc: '약재(+식물) 사진을 보고 기원식물 이름을 타이핑' },
 };
 let testType = 'kor';
-let testScope = 'all';
+let testScope = 'all';   // 여러 개 선택 가능 (쉼표로 연결)
+let testCount = 20;      // 문제 수: 10, 20, 25, 30, 0(전체)
+const TEST_COUNTS = [10, 20, 25, 30, 0];
 const testOrder = 'rand'; // 시험 문제는 항상 랜덤
+function toggleScope(cur, scope) {
+  if (scope === 'all') return 'all';
+  let list = cur.split(',').filter((x) => x && x !== 'all');
+  list = list.includes(scope) ? list.filter((x) => x !== scope) : list.concat(scope);
+  return list.length ? list.join(',') : 'all';
+}
 routes.test = (args) => {
   if (args[0] === 'run') return testRun();
   if (args[0] === 'result') return testResult();
   const qs = buildQuestions(testType, herbsInScope(testScope), 'seq');
+  const n = testCount ? Math.min(testCount, qs.length) : qs.length;
   const skipped = herbsInScope(testScope).length - new Set(qs.map((q) => q.herbId)).size;
   $app.innerHTML = `${topbar('시험')}
   <div class="page">
@@ -365,16 +380,19 @@ routes.test = (args) => {
     <div class="list" id="types">${Object.entries(TEST_TYPES).map(([k, t]) => `
       <button class="row ${k === testType ? 'sel' : ''}" data-t="${k}"><span class="check">✓</span><span class="grow"><b>${t.name}</b><br><span class="meta">${t.desc}</span></span></button>`).join('')}
     </div>
-    <div class="section-title">범위</div>
+    <div class="section-title">문제 수 (선택한 범위에서 랜덤)</div>
+    <div class="seg" id="count">${TEST_COUNTS.map((c) => `<button data-c="${c}" class="${testCount === c ? 'on' : ''}">${c ? c + '개' : '전체'}</button>`).join('')}</div>
+    <div class="section-title">범위 · 여러 개 선택 가능</div>
     <div id="picker">${scopePickerHTML(testScope)}</div>
     <div style="position:sticky;bottom:0;padding:14px 0 calc(6px + var(--safe-b));background:linear-gradient(transparent,var(--bg) 30%)">
-      ${skipped > 0 ? `<p class="hint" style="text-align:center">사진이 없는 약재 ${skipped}개는 빠져요</p>` : ''}
-      <button class="btn primary big" id="start" ${qs.length ? '' : 'disabled'}>${qs.length ? `${qs.length}문제 시작 · ${S.settings.timeLimit}초 제한` : '출제할 수 있는 문제가 없어요 (사진 필요)'}</button>
+      <p class="hint" style="text-align:center">${esc(scopeName(testScope))} · 출제 가능 ${qs.length}문제${skipped > 0 ? ` · 사진 없는 약재 ${skipped}개 제외` : ''}</p>
+      <button class="btn primary big" id="start" ${qs.length ? '' : 'disabled'}>${qs.length ? `${n}문제 시작 · ${S.settings.timeLimit}초 제한` : '출제할 수 있는 문제가 없어요 (사진 필요)'}</button>
     </div>
   </div>`;
   $app.querySelector('#types').onclick = (e) => { const r = e.target.closest('[data-t]'); if (r) { testType = r.dataset.t; routes.test([]); } };
-  $app.querySelector('#picker').onclick = (e) => { const r = e.target.closest('[data-scope]'); if (r) { testScope = r.dataset.scope; routes.test([]); } };
-  $app.querySelector('#start').onclick = () => startTest(testType, testScope, buildQuestions(testType, herbsInScope(testScope), testOrder));
+  $app.querySelector('#picker').onclick = (e) => { const r = e.target.closest('[data-scope]'); if (r) { const y = window.scrollY; testScope = toggleScope(testScope, r.dataset.scope); routes.test([]); window.scrollTo(0, y); } };
+  $app.querySelector('#count').onclick = (e) => { const b = e.target.closest('[data-c]'); if (b) { const y = window.scrollY; testCount = Number(b.dataset.c); routes.test([]); window.scrollTo(0, y); } };
+  $app.querySelector('#start').onclick = () => startTest(testType, testScope, pickQuestions(testType, testScope, testCount), testCount);
 };
 
 /* 문제 만들기
@@ -419,9 +437,13 @@ function correctText(type, q) {
 let T = null;
 const isHanjaType = (t) => t === 'hanja' || t === 'practice';
 const typeName = (t) => (t === 'practice' ? '한자 연습' : TEST_TYPES[t].name);
-function startTest(type, scope, questions) {
+function pickQuestions(type, scope, count) {
+  const qs = buildQuestions(type, herbsInScope(scope), 'rand');
+  return count ? qs.slice(0, count) : qs;
+}
+function startTest(type, scope, questions, count = 0) {
   if (!questions.length) return toast('문제가 없어요');
-  T = { type, scope, questions, i: 0, results: [] };
+  T = { type, scope, questions, count, i: 0, results: [] };
   go('/test/run');
 }
 function testRun() {
@@ -689,7 +711,7 @@ function testResult() {
   </div>`;
   const rt = $app.querySelector('#retry');
   if (rt) rt.onclick = () => startTest(T.type, T.scope, shuffle(wrongs.map((r) => r.q)));
-  $app.querySelector('#again').onclick = () => startTest(T.type, T.scope, buildQuestions(T.type, herbsInScope(T.scope), testOrder));
+  $app.querySelector('#again').onclick = () => startTest(T.type, T.scope, pickQuestions(T.type, T.scope, T.count), T.count);
 }
 
 /* ================= 한자 연습 (시간 제한 없음) ================= */
@@ -998,7 +1020,7 @@ async function unzip(u8) {
 }
 
 /* ---------------- 시작 ---------------- */
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.3.0';
 (async function init() {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   await loadLocalPhotos();
