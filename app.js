@@ -469,10 +469,10 @@ function testRun() {
     sub: `${T.i + 1} / ${T.questions.length}`,
     right: `${practice ? '' : `<span class="timer-num" id="tnum">${limit}</span>`}<button class="iconbtn" id="quit">그만</button>`,
   })}
-  <div class="page fc-wrap">
-    ${practice ? `<div class="practice-prompt">${esc(korText(herb))}</div>` : '<div class="timer" id="tbar"><div style="width:100%"></div></div>'}
+  <div class="page exam ${practice ? 'practice' : ''}">
+    ${practice ? '' : '<div class="timer" id="tbar"><div style="width:100%"></div></div>'}
     <div class="q-photos ${photos.length > 1 ? 'two' : ''}">
-      ${photos.map((p) => `<div class="ph"><img src="${esc(p.url)}" alt=""><span class="cap tag">${esc(p.cap)}</span></div>`).join('')}
+      ${practice ? `<div class="practice-prompt">${esc(korText(herb))}</div>` : photos.map((p) => `<div class="ph"><img src="${esc(p.url)}" alt=""><span class="cap tag">${esc(p.cap)}</span></div>`).join('')}
     </div>
     <div id="answer-area"></div>
   </div>`;
@@ -518,7 +518,8 @@ function testRun() {
     if (left <= 0) isHanjaType(T.type) ? finishHanja(true) : finishTyped(true);
   }, 100);
   const stop = () => { clearInterval(timer); timer = null; };
-  cleanup = stop;
+  document.body.classList.add('exam-mode'); window.scrollTo(0, 0);
+  cleanup = () => { stop(); document.body.classList.remove('exam-mode'); };
 
   function finishTyped(timeout) {
     if (done) return; done = true; stop();
@@ -547,7 +548,6 @@ function testRun() {
       </div>`;
     area.querySelector('#o').onclick = () => record(true, { img, selfGraded: true });
     area.querySelector('#x').onclick = () => record(false, { img, selfGraded: true });
-    area.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   function showResult(r) {
     const accepted = correctText(T.type, q);
@@ -560,7 +560,7 @@ function testRun() {
         ${mine}
         <div>정답: <b class="${isHanjaType(T.type) ? 'hanja' : ''}" style="font-size:20px">${esc(accepted)}</b></div>
         <div class="hint" style="margin:0"><span class="hanja">${esc(hanjaText(herb))}</span> (${esc(korText(herb))}) · ${originLabel(herb)}: ${esc(originText(herb))}</div>
-        <div class="actions" style="margin-top:4px">
+        <div class="actions">
           ${!r.ok && !isHanjaType(T.type) && r.typed ? '<button class="btn" id="override">맞은 걸로 처리</button>' : ''}
           <button class="btn primary" id="next">${T.i === T.questions.length - 1 ? '결과 보기' : '다음 문제 ›'}</button>
         </div>
@@ -570,7 +570,6 @@ function testRun() {
     const ov = area.querySelector('#override');
     if (ov) ov.onclick = () => record(true, { ...r, overridden: true });
     setTimeout(() => nextBtn.focus(), 30);
-    area.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   function record(ok, r) {
     T.results.push({ q, ok, typed: r.typed, img: r.img, timeout: r.timeout });
@@ -1019,8 +1018,18 @@ async function unzip(u8) {
   return out;
 }
 
+/* 화면에 실제로 보이는 높이 (아이패드 키보드가 올라와도 시험 화면이 스크롤 없이 맞도록) */
+function setViewportHeight() {
+  const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  document.documentElement.style.setProperty('--vvh', h + 'px');
+  if (document.body.classList.contains('exam-mode')) window.scrollTo(0, 0);
+}
+if (window.visualViewport) window.visualViewport.addEventListener('resize', setViewportHeight);
+window.addEventListener('resize', setViewportHeight);
+setViewportHeight();
+
 /* ---------------- 시작 ---------------- */
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.4.0';
 (async function init() {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   await loadLocalPhotos();

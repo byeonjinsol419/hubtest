@@ -217,3 +217,42 @@ input { font: inherit; }
 }
 .kv { display: grid; grid-template-columns: 92px 1fr; gap: 8px 12px; font-size: 18px; }
 .kv .k { color: var(--muted); font-size: 15px; padding-top: 2px; }
+
+/* ===== 시험 화면: 스크롤 없이 한 화면에 ===== */
+body.exam-mode { overflow: hidden; }
+body.exam-mode #app { height: var(--vvh, 100dvh); min-height: 0; overflow: hidden; }
+.page.exam { flex: 1; min-height: 0; max-width: none; display: flex; flex-direction: column; gap: 10px; padding: 10px 14px calc(10px + var(--safe-b)); }
+.exam .timer { flex: none; }
+.exam .q-photos { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+.exam .q-photos .ph { min-height: 0; height: 100%; }
+.exam .q-photos .ph img { width: 100%; height: 100%; max-height: none; object-fit: contain; }
+.exam .practice-prompt { height: 100%; display: flex; align-items: center; justify-content: center; padding: 10px; }
+.exam #answer-area { flex: none; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.exam #answer-area > form { display: flex; flex-direction: column; gap: 8px; }
+.exam .q-prompt { margin: 0; font-size: 16px; }
+.exam .actions { margin-top: 0; }
+.exam .btn.big { min-height: 52px; }
+.exam .canvas-wrap canvas { height: clamp(150px, 26vh, 300px); }
+.exam .result { padding: 12px 14px; gap: 6px; }
+.exam .result .verdict { font-size: 20px; }
+.exam .compare { gap: 8px; }
+.exam .compare .cell { padding: 6px; }
+.exam .compare .cell img { width: auto; max-width: 100%; max-height: 15vh; object-fit: contain; }
+.exam .compare .cell .ans { font-size: 44px; }
+.exam .ox .btn { min-height: 54px; font-size: 22px; }
+
+/* 가로 화면: 왼쪽 사진, 오른쪽 답 쓰는 칸 */
+@media (orientation: landscape) and (min-width: 900px) {
+  .page.exam { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); column-gap: 16px; row-gap: 10px; }
+  .page.exam.practice { grid-template-rows: minmax(0, 1fr); }
+  .exam .timer { grid-column: 1 / -1; }
+  .exam .q-photos { grid-column: 1; grid-row: 2; }
+  .exam.practice .q-photos { grid-row: 1; }
+  .exam .q-photos.two { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+  .exam #answer-area { grid-column: 2; grid-row: 2; overflow: auto; }
+  .exam.practice #answer-area { grid-row: 1; }
+  .exam .canvas-wrap { flex: 1; min-height: 140px; }
+  .exam .canvas-wrap canvas { height: 100%; }
+  .exam .compare .cell img { max-height: 30vh; }
+  .exam .compare .cell .ans { font-size: 56px; }
+}
