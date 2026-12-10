@@ -250,10 +250,21 @@ function flashCards(scope, mode) {
   const list = herbsInScope(scope);
   if (mode !== 'plant') return list.map((x) => x.id);
   const out = [];
-  for (const h of list) for (const p of plantOrSub(h.id)) out.push(`${h.id}\t${plantPhotoKey(p)}`);
+  for (const h of list) for (const g of plantGroups(h.id)) out.push(`${h.id}\t${g.label}`);
   return out;
 }
 const cardHerbId = (card) => card.split('\t')[0];
+// 같은 기원(이름표가 같은 사진)끼리 한 묶음 → 카드 1장/문제 1개
+function plantGroups(herbId) {
+  const m = new Map();
+  const single = HERB_BY_ID[herbId].origins.length === 1; // 기원이 하나뿐이면 전부 한 묶음
+  for (const p of plantOrSub(herbId)) {
+    const k = single ? '' : p.label || '';
+    if (!m.has(k)) m.set(k, []);
+    m.get(k).push(p);
+  }
+  return [...m].map(([label, photos]) => ({ label, photos }));
+}
 routes.flash = (args) => {
   if (args[0] === 'run') return flashRun();
   const bm = S.bookmarks[bmKey(flashScope, flashMode)];
@@ -262,7 +273,7 @@ routes.flash = (args) => {
   <div class="page">
     <div class="section-title">볼 사진</div>
     <div class="seg" id="mode">${Object.entries(FLASH_MODES).map(([k, v]) => `<button data-m="${k}" class="${flashMode === k ? 'on' : ''}">${v}</button>`).join('')}</div>
-    <p class="hint">${flashMode === 'herb' ? '약재 사진을 보고 약재명·기원식물 맞히기' : flashMode === 'plant' ? '식물 사진을 보고 기원식물 이름 맞히기 (식물 사진 1장 = 카드 1장, 식물 사진이 없으면 약재 사진)' : '약재 사진과 식물 사진을 함께 보기'}</p>
+    <p class="hint">${flashMode === 'herb' ? '약재 사진을 보고 약재명·기원식물 맞히기' : flashMode === 'plant' ? '식물 사진을 보고 기원식물 이름 맞히기 (같은 기원 사진은 한 카드에 묶음, 식물 사진이 없으면 약재 사진)' : '약재 사진과 식물 사진을 함께 보기'}</p>
     <div class="section-title">범위 · 여러 개 선택 가능</div>
     <div id="picker">${scopePickerHTML(flashScope)}</div>
     <div style="position:sticky;bottom:0;padding:14px 0 calc(6px + var(--safe-b));background:linear-gradient(transparent,var(--bg) 30%)">
@@ -316,12 +327,14 @@ function flashRun() {
     const plants = photosOf(id, 'plant');
     herbIdx = Math.min(herbIdx, Math.max(0, photos.length - 1));
     plantIdx = Math.min(plantIdx, Math.max(0, plants.length - 1));
-    const thePlant = mode === 'plant' ? plantOrSub(id).find((p) => plantPhotoKey(p) === card.split('\t')[1]) : null;
+    const group = mode === 'plant' ? (plantGroups(id).find((g) => g.label === (card.split('\t')[1] || '')) || { label: '', photos: [] }) : null;
+    if (group) plantIdx = Math.min(plantIdx, Math.max(0, group.photos.length - 1));
+    const thePlant = group ? group.photos[plantIdx] : null;
     const bm = S.bookmarks[key];
     const isBm = bm && bm.index === FC.index && bm.deck.join() === FC.deck.join();
 
     let front;
-    if (mode === 'plant') front = stage(thePlant ? [thePlant] : [], 0, 'p', thePlant && thePlant.sub ? '식물 사진 없음 · 약재 사진' : '');
+    if (mode === 'plant') front = stage(group.photos, plantIdx, 'p', thePlant && thePlant.sub ? '식물 사진 없음 · 약재 사진' : '');
     else if (mode === 'both') front = `<div class="photo-pair">${stage(photos, herbIdx, 'h', '약재')}${stage(plants, plantIdx, 'p', herb.originKind === '식물' ? '식물' : '기원')}</div>`;
     else front = stage(photos, herbIdx, 'h', '');
 
@@ -368,7 +381,8 @@ function flashRun() {
       if (nav) {
         e.stopPropagation();
         const d = Number(nav.dataset.p);
-        if (nav.dataset.w === 'p') plantIdx = (plantIdx + d + plants.length) % plants.length;
+        const pl = group ? group.photos : plants;
+        if (nav.dataset.w === 'p') plantIdx = (plantIdx + d + pl.length) % pl.length;
         else herbIdx = (herbIdx + d + photos.length) % photos.length;
         draw(); return;
       }
@@ -474,7 +488,8 @@ function buildQuestions(type, herbs, order) {
     const hp = photosOf(herb.id, 'herb');
     if (type === 'origin') {
       const pp = photosOf(herb.id, 'plant');
-      if (pp.length) for (const p of pp) qs.push({ herbId: herb.id, herbPhoto: null, plantPhoto: p.url, label: p.label });
+      // 같은 기원 사진 묶음마다 1문제 (사진은 묶음 중 랜덤 1장)
+      if (pp.length) for (const g of plantGroups(herb.id)) qs.push({ herbId: herb.id, herbPhoto: null, plantPhoto: pick(g.photos).url, label: g.label });
       else if (hp.length) qs.push({ herbId: herb.id, herbPhoto: pick(hp).url, plantPhoto: null, label: null });
     } else if (hp.length) {
       qs.push({ herbId: herb.id, herbPhoto: pick(hp).url });
@@ -1097,7 +1112,7 @@ window.addEventListener('resize', setViewportHeight);
 setViewportHeight();
 
 /* ---------------- 시작 ---------------- */
-const APP_VERSION = '1.7.0';
+const APP_VERSION = '1.7.1';
 (async function init() {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   await loadLocalPhotos();
