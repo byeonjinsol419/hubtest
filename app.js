@@ -124,8 +124,14 @@ for (const c of CHAPTERS) {
 // 범위 여러 개는 쉼표로 이어 붙임 (예: 'ch:c1,ch:c2') → 합집합
 function herbsInScope(scope) {
   if (scope.includes(',')) {
-    const ids = new Set(scope.split(',').flatMap((s1) => herbsInScope(s1).map((x) => x.id)));
-    return HERBS.filter((x) => ids.has(x.id));
+    // 단원끼리는 합치고(1장+2장), 모양(약용부위)끼리도 합친 뒤, 둘 다 고르면 겹치는 것만 (예: 1장 중 뿌리)
+    const all = scope.split(',');
+    const parts = all.filter((x) => x.startsWith('part:'));
+    const rest = all.filter((x) => !x.startsWith('part:'));
+    const ids = (list) => new Set(list.flatMap((s1) => herbsInScope(s1).map((x) => x.id)));
+    const A = rest.length ? ids(rest) : null;
+    const B = parts.length ? ids(parts) : null;
+    return HERBS.filter((x) => (!A || A.has(x.id)) && (!B || B.has(x.id)));
   }
   if (scope === 'all') return HERBS;
   if (scope === 'wrong') return HERBS.filter((x) => S.wrong[x.id]);
@@ -133,16 +139,23 @@ function herbsInScope(scope) {
   if (t === 'ch') return HERBS.filter((x) => x.chapter.startsWith(v));
   if (t === 'sec') return HERBS.filter((x) => x.chapter === v);
   if (t === 'type') return HERBS.filter((x) => String(x.nameType) === v);
+  if (t === 'part') return HERBS.filter((x) => x.part === v);
   return HERBS;
 }
 function scopeName(scope) {
-  if (scope.includes(',')) return scope.split(',').map(scopeName).join(' + ');
+  if (scope.includes(',')) {
+    const all = scope.split(',');
+    const parts = all.filter((x) => x.startsWith('part:')).map(scopeName).join('+');
+    const rest = all.filter((x) => !x.startsWith('part:')).map(scopeName).join(' + ');
+    return rest && parts ? `${rest} 중 ${parts}` : rest || parts;
+  }
   if (scope === 'all') return '전체 약재';
   if (scope === 'wrong') return '오답노트';
   const [t, v] = scope.split(':');
   if (t === 'ch') return CHAPTER_GROUPS.find((g) => g.key === v).name;
   if (t === 'sec') { const c = CHAPTERS.find((x) => x.id === v); return `${c.short} ${c.section}`; }
   if (t === 'type') return window.NAME_TYPES[v];
+  if (t === 'part') return (window.PARTS.find((x) => x.key === v) || {}).name || v;
   return scope;
 }
 function scopePickerHTML(selected) {
@@ -158,6 +171,8 @@ function scopePickerHTML(selected) {
   }
   html += `</div><div class="section-title">이름 유형별</div><div class="list">`;
   for (const k of [1, 2, 3]) html += row('type:' + k, window.NAME_TYPES[k]);
+  html += `</div><div class="section-title">모양(약용부위)별 · 단원과 같이 고르면 그 단원 안에서만</div><div class="list">`;
+  for (const p of window.PARTS) html += row('part:' + p.key, p.name);
   return html + '</div>';
 }
 
@@ -226,11 +241,16 @@ const FLASH_MODES = { herb: '약재', plant: '기원식물', both: '같이 보�
 const bmKey = (scope, mode) => (mode === 'herb' ? scope : `${scope}|${mode}`);
 // 카드 = 약재 모드/같이 모드: 약재 id, 기원식물 모드: "약재id\t사진id" (식물 사진 1장 = 카드 1장)
 const plantPhotoKey = (p) => p.file || p.id;
+// 식물 사진이 없는 약재는 약재 사진으로 대신 (sub: true)
+function plantOrSub(herbId) {
+  const pp = photosOf(herbId, 'plant');
+  return pp.length ? pp : photosOf(herbId, 'herb').map((p) => ({ ...p, label: '', sub: true }));
+}
 function flashCards(scope, mode) {
   const list = herbsInScope(scope);
   if (mode !== 'plant') return list.map((x) => x.id);
   const out = [];
-  for (const h of list) for (const p of photosOf(h.id, 'plant')) out.push(`${h.id}\t${plantPhotoKey(p)}`);
+  for (const h of list) for (const p of plantOrSub(h.id)) out.push(`${h.id}\t${plantPhotoKey(p)}`);
   return out;
 }
 const cardHerbId = (card) => card.split('\t')[0];
@@ -242,8 +262,8 @@ routes.flash = (args) => {
   <div class="page">
     <div class="section-title">볼 사진</div>
     <div class="seg" id="mode">${Object.entries(FLASH_MODES).map(([k, v]) => `<button data-m="${k}" class="${flashMode === k ? 'on' : ''}">${v}</button>`).join('')}</div>
-    <p class="hint">${flashMode === 'herb' ? '약재 사진을 보고 약재명·기원식물 맞히기' : flashMode === 'plant' ? '식물 사진을 보고 기원식물 이름 맞히기 (식물 사진 1장 = 카드 1장)' : '약재 사진과 식물 사진을 함께 보기'}</p>
-    <div class="section-title">범위</div>
+    <p class="hint">${flashMode === 'herb' ? '약재 사진을 보고 약재명·기원식물 맞히기' : flashMode === 'plant' ? '식물 사진을 보고 기원식물 이름 맞히기 (식물 사진 1장 = 카드 1장, 식물 사진이 없으면 약재 사진)' : '약재 사진과 식물 사진을 함께 보기'}</p>
+    <div class="section-title">범위 · 여러 개 선택 가능</div>
     <div id="picker">${scopePickerHTML(flashScope)}</div>
     <div style="position:sticky;bottom:0;padding:14px 0 calc(6px + var(--safe-b));background:linear-gradient(transparent,var(--bg) 30%)">
       ${bm ? `<button class="btn big" id="resume" style="margin-bottom:10px">북마크에서 이어하기 · ${bm.index + 1}/${bm.deck.length} (${bm.order === 'rand' ? '랜덤' : '순서'})</button>` : ''}
@@ -251,7 +271,7 @@ routes.flash = (args) => {
     </div>
   </div>`;
   $app.querySelector('#mode').onclick = (e) => { const b = e.target.closest('[data-m]'); if (b) { flashMode = b.dataset.m; routes.flash([]); } };
-  $app.querySelector('#picker').onclick = (e) => { const r = e.target.closest('[data-scope]'); if (r) { const y = window.scrollY; flashScope = r.dataset.scope; routes.flash([]); window.scrollTo(0, y); } };
+  $app.querySelector('#picker').onclick = (e) => { const r = e.target.closest('[data-scope]'); if (r) { const y = window.scrollY; flashScope = toggleScope(flashScope, r.dataset.scope); routes.flash([]); window.scrollTo(0, y); } };
   $app.querySelector('#start').onclick = () => {
     const deck = flashCards(flashScope, flashMode);
     if (!deck.length) return toast('이 범위에 카드가 없어요');
@@ -296,12 +316,12 @@ function flashRun() {
     const plants = photosOf(id, 'plant');
     herbIdx = Math.min(herbIdx, Math.max(0, photos.length - 1));
     plantIdx = Math.min(plantIdx, Math.max(0, plants.length - 1));
-    const thePlant = mode === 'plant' ? plants.find((p) => plantPhotoKey(p) === card.split('\t')[1]) : null;
+    const thePlant = mode === 'plant' ? plantOrSub(id).find((p) => plantPhotoKey(p) === card.split('\t')[1]) : null;
     const bm = S.bookmarks[key];
     const isBm = bm && bm.index === FC.index && bm.deck.join() === FC.deck.join();
 
     let front;
-    if (mode === 'plant') front = stage(thePlant ? [thePlant] : [], 0, 'p', '');
+    if (mode === 'plant') front = stage(thePlant ? [thePlant] : [], 0, 'p', thePlant && thePlant.sub ? '식물 사진 없음 · 약재 사진' : '');
     else if (mode === 'both') front = `<div class="photo-pair">${stage(photos, herbIdx, 'h', '약재')}${stage(plants, plantIdx, 'p', herb.originKind === '식물' ? '식물' : '기원')}</div>`;
     else front = stage(photos, herbIdx, 'h', '');
 
@@ -403,7 +423,7 @@ function swipe(el, cb) {
 const TEST_TYPES = {
   kor: { name: '약재명 · 한글', desc: '약재 사진을 보고 약재 이름을 타이핑' },
   hanja: { name: '약재명 · 한자', desc: '약재 사진을 보고 펜으로 한자를 쓰고 직접 채점' },
-  origin: { name: '기원식물명 · 한글', desc: '식물 사진만 보고 기원식물 이름을 타이핑' },
+  origin: { name: '기원식물명 · 한글', desc: '식물 사진을 보고 기원식물 이름을 타이핑 (식물 사진이 없으면 약재 사진)' },
 };
 let testType = 'kor';
 let testScope = 'all';   // 여러 개 선택 가능 (쉼표로 연결)
@@ -433,7 +453,7 @@ routes.test = (args) => {
     <div class="section-title">범위 · 여러 개 선택 가능</div>
     <div id="picker">${scopePickerHTML(testScope)}</div>
     <div style="position:sticky;bottom:0;padding:14px 0 calc(6px + var(--safe-b));background:linear-gradient(transparent,var(--bg) 30%)">
-      <p class="hint" style="text-align:center">${esc(scopeName(testScope))} · 출제 가능 ${qs.length}문제${skipped > 0 ? ` · ${testType === 'origin' ? '식물 ' : ''}사진 없는 약재 ${skipped}개 제외` : ''}</p>
+      <p class="hint" style="text-align:center">${esc(scopeName(testScope))} · 출제 가능 ${qs.length}문제${skipped > 0 ? ` · 사진 없는 약재 ${skipped}개 제외` : ''}</p>
       <button class="btn primary big" id="start" ${qs.length ? '' : 'disabled'}>${qs.length ? `${n}문제 시작 · ${S.settings.timeLimit}초 제한` : '출제할 수 있는 문제가 없어요 (사진 필요)'}</button>
     </div>
   </div>`;
@@ -446,7 +466,7 @@ routes.test = (args) => {
 /* 문제 만들기
    - 약재명: 약재 사진이 있는 약재마다 1문제 (약재 사진만 보여줌)
    - 기원식물: 식물 사진 1장마다 1문제 (식물 사진만 보여줌 → 그 식물 이름이 정답)
-               식물 사진이 없는 약재는 기원식물 시험에서 빠짐 */
+               식물 사진이 없는 약재는 약재 사진으로 대신 (기원 중 아무거나 맞으면 정답) */
 function buildQuestions(type, herbs, order) {
   const qs = [];
   for (const herb of herbs) {
@@ -454,7 +474,8 @@ function buildQuestions(type, herbs, order) {
     const hp = photosOf(herb.id, 'herb');
     if (type === 'origin') {
       const pp = photosOf(herb.id, 'plant');
-      for (const p of pp) qs.push({ herbId: herb.id, herbPhoto: null, plantPhoto: p.url, label: p.label });
+      if (pp.length) for (const p of pp) qs.push({ herbId: herb.id, herbPhoto: null, plantPhoto: p.url, label: p.label });
+      else if (hp.length) qs.push({ herbId: herb.id, herbPhoto: pick(hp).url, plantPhoto: null, label: null });
     } else if (hp.length) {
       qs.push({ herbId: herb.id, herbPhoto: pick(hp).url });
     }
@@ -1076,7 +1097,7 @@ window.addEventListener('resize', setViewportHeight);
 setViewportHeight();
 
 /* ---------------- 시작 ---------------- */
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.6.0';
 (async function init() {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   await loadLocalPhotos();
