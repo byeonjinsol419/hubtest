@@ -31,6 +31,7 @@ const DEFAULT_STATE = {
   wrong: {},          // herbId -> 추가한 시각
   bookmarks: {},      // scopeKey -> { index, deck, order, at }
   stats: {},          // herbId -> { c, w }
+  hidden: {},         // 앱에 포함된 사진 중 사용자가 지운 것: 파일 경로 -> 지운 시각
   settings: { strictTimeout: true, autoWrong: true, timeLimit: 30 },
 };
 let S = load();
@@ -87,22 +88,29 @@ async function deleteLocalPhoto(id) {
   const p = LOCAL.get(id); if (p) URL.revokeObjectURL(p.url); LOCAL.delete(id);
 }
 
-/* 약재별 사진 목록: 직접 찍은 사진(앱 고정 + 기기 등록) 우선, 없으면 PDF 사진 */
+/* 약재별 사진 목록
+   - 약재 사진: 직접 찍은 사진(앱 고정 + 기기 등록) 우선, 없으면 PDF 사진
+   - 식물(기원) 사진: 전부 사용
+   - 사용자가 지운 앱 사진(S.hidden)은 제외 */
 function photosOf(herbId, kind) {
-  const b = (BUILTIN[herbId] && BUILTIN[herbId][kind]) || [];
-  const own = b.filter((p) => p.src !== 'pdf').map((p) => ({ url: p.file, label: p.label || '', src: 'own' }));
+  const hidden = S.hidden || {};
+  const b = ((BUILTIN[herbId] && BUILTIN[herbId][kind]) || []).filter((p) => !hidden[p.file]);
+  const own = b.filter((p) => p.src !== 'pdf').map((p) => ({ url: p.file, file: p.file, label: p.label || '', src: 'own' }));
   const local = [...LOCAL.values()]
     .filter((p) => p.herbId === herbId && p.kind === kind && !BUILTIN_UIDS.has(p.id))
     .sort((a, b2) => a.created - b2.created)
     .map((p) => ({ url: p.url, label: p.label || '', src: 'local', id: p.id }));
   const mine = own.concat(local);
-  if (mine.length) return mine;
-  return b.filter((p) => p.src === 'pdf').map((p) => ({ url: p.file, label: p.label || '', src: 'pdf' }));
+  const pdf = b.filter((p) => p.src === 'pdf').map((p) => ({ url: p.file, file: p.file, label: p.label || '', src: 'pdf' }));
+  if (kind === 'plant') return mine.concat(pdf);
+  return mine.length ? mine : pdf;
 }
 function photoStatus(herbId) {
   const herb = photosOf(herbId, 'herb'); const plant = photosOf(herbId, 'plant');
   return { herb: herb.length, plant: plant.length, pdfOnly: herb.length > 0 && herb.every((p) => p.src === 'pdf') };
 }
+// 정답 이름이 없는 식물 사진 = 기원 중 아무거나 정답
+const plantCaption = (herb, p) => p.label || originText(herb);
 const srcTag = (src) => (src === 'pdf' ? '<span class="tag pdf">PDF 사진</span>' : src === 'local' ? '<span class="tag local">기기에 저장</span>' : '');
 
 /* ---------------- 범위(목차) ---------------- */
@@ -275,7 +283,7 @@ function flashRun() {
             <div class="answer-kor">${esc(korText(herb))}</div>
             <div class="answer-origin"><div class="lbl">${originLabel(herb)}</div><div class="val">${esc(originText(herb))}</div></div>
             ${herb.note ? `<div class="answer-note">${esc(herb.note)}</div>` : ''}
-            ${plants.length ? `<div class="plant-grid">${plants.map((p) => `<figure><img src="${esc(p.url)}" alt=""><figcaption>${esc(p.label || '(이름 없음)')} ${srcTag(p.src)}</figcaption></figure>`).join('')}</div>` : ''}
+            ${plants.length ? `<div class="plant-grid">${plants.map((p) => `<figure><img src="${esc(p.url)}" alt=""><figcaption>${esc(plantCaption(herb, p))} ${srcTag(p.src)}</figcaption></figure>`).join('')}</div>` : ''}
             <div class="fc-tap">카드를 누르면 사진으로 돌아가요</div>
           </div>`}
       </div>
@@ -767,9 +775,9 @@ function photoHerb(id) {
     if (!ps.length) return '<p class="hint">아직 없어요</p>';
     return `<div class="thumbs">${ps.map((p) => `
       <div class="thumb"><img src="${esc(p.url)}" alt=""><div class="info">
-        ${kind === 'plant' ? `<span class="lbl">${esc(p.label || '(이름 없음)')}</span>` : ''}
-        <span>${srcTag(p.src) || '<span class="tag">앱에 포함됨</span>'}</span>
-        ${p.src === 'local' ? `<button class="del" data-del="${p.id}">삭제</button>` : ''}
+        ${kind === 'plant' ? `<span class="lbl">${esc(p.label || '이름 미지정')}</span>${p.label ? '' : `<span class="hint" style="margin:0">정답: ${esc(originText(herb))} 중 아무거나</span>`}` : ''}
+        <span>${srcTag(p.src) || '<span class="tag">직접 찍은 사진</span>'}</span>
+        ${p.src === 'local' ? `<button class="del" data-del="${p.id}">삭제</button>` : `<button class="del" data-hide="${esc(p.file)}">삭제</button>`}
       </div></div>`).join('')}</div>`;
   };
   $app.innerHTML = `${topbar(`<span class="hanja">${esc(hanjaText(herb))}</span> ${esc(korText(herb))}`, { back: '/photos' })}
@@ -812,6 +820,9 @@ function photoHerb(id) {
       };
     });
   };
+  $app.querySelectorAll('[data-hide]').forEach((b) => (b.onclick = async () => {
+    if (await confirmBox('이 사진을 삭제할까요? (설정에서 되살릴 수 있어요)', '삭제')) { (S.hidden ||= {})[b.dataset.hide] = Date.now(); save(); photoHerb(id); }
+  }));
   $app.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
     if (await confirmBox('이 사진을 삭제할까요?', '삭제')) { await deleteLocalPhoto(b.dataset.del); photoHerb(id); }
   }));
@@ -869,6 +880,7 @@ routes.settings = () => {
     <div class="section-title">기타</div>
     <div class="list">
       <button class="row" data-go="/wrong"><span class="grow">오답노트 관리 (${Object.keys(S.wrong).length}개)</span><span class="meta">›</span></button>
+      <button class="row" id="unhide"><span class="grow">삭제한 앱 사진 되살리기 (${Object.keys(S.hidden || {}).length}장)</span></button>
       <button class="row" id="resetStats"><span class="grow">시험 기록 초기화</span></button>
       <button class="row" id="resetBm"><span class="grow">북마크 모두 지우기</span></button>
     </div>
@@ -879,6 +891,7 @@ routes.settings = () => {
   $app.querySelector('#limit').onclick = (e) => { const b = e.target.closest('[data-s]'); if (b) { st.timeLimit = Number(b.dataset.s); save(); routes.settings(); } };
   $app.querySelector('#export').onclick = exportBackup;
   $app.querySelector('#import').onchange = (e) => e.target.files[0] && importBackup(e.target.files[0]);
+  $app.querySelector('#unhide').onclick = async () => { if (await confirmBox('삭제한 앱 사진을 모두 되살릴까요?', '되살리기')) { S.hidden = {}; save(); toast('되살렸어요'); routes.settings(); } };
   $app.querySelector('#resetStats').onclick = async () => { if (await confirmBox('시험 기록을 초기화할까요?', '초기화')) { S.stats = {}; save(); toast('초기화했어요'); } };
   $app.querySelector('#resetBm').onclick = async () => { if (await confirmBox('북마크를 모두 지울까요?', '지우기')) { S.bookmarks = {}; save(); toast('지웠어요'); } };
 };
@@ -894,7 +907,7 @@ async function exportBackup() {
     const herb = HERB_BY_ID[p.herbId];
     meta.push({ id: p.id, herbId: p.herbId, hanja: herb ? herb.hanja.join('|') : '', kind: p.kind, label: p.label, created: p.created, file: name });
   }
-  const json = { app: 'bonchou', version: 1, exportedAt: new Date().toISOString(), progress: { wrong: S.wrong, bookmarks: S.bookmarks, stats: S.stats, settings: S.settings }, photos: meta };
+  const json = { app: 'bonchou', version: 1, exportedAt: new Date().toISOString(), progress: { wrong: S.wrong, bookmarks: S.bookmarks, stats: S.stats, settings: S.settings, hidden: S.hidden || {} }, photos: meta };
   files.unshift({ name: 'backup.json', data: new TextEncoder().encode(JSON.stringify(json, null, 1)) });
   const blob = zipStore(files);
   const d = new Date();
@@ -985,7 +998,7 @@ async function unzip(u8) {
 }
 
 /* ---------------- 시작 ---------------- */
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 (async function init() {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   await loadLocalPhotos();
