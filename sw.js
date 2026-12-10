@@ -1,5 +1,5 @@
 // 오프라인 지원: 앱 파일은 네트워크 우선(업데이트 바로 반영), 사진은 캐시 우선
-const CACHE = 'bonchou-v6';
+const CACHE = 'bonchou-v7';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'data.js', 'photos.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

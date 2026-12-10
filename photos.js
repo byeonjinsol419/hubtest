@@ -15,6 +15,11 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p003_0.jpg",
     "src": "pdf",
     "label": "초마황"
+   },
+   {
+    "file": "photos/pdf2_p001_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -63,6 +68,11 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p011_0_c.jpg",
     "src": "pdf",
     "label": "강호리"
+   },
+   {
+    "file": "photos/pdf2_p013_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -115,6 +125,11 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p015_4.jpg",
     "src": "pdf",
     "label": "항백지"
+   },
+   {
+    "file": "photos/pdf2_p016_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -152,6 +167,11 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p021_1.jpg",
     "src": "pdf",
     "label": "갯방풍"
+   },
+   {
+    "file": "photos/pdf2_p026_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -189,6 +209,11 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p023_0.jpg",
     "src": "pdf",
     "label": "세엽고본"
+   },
+   {
+    "file": "photos/pdf2_p032_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -205,6 +230,11 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p025_0.jpg",
     "src": "pdf",
     "label": "백목련"
+   },
+   {
+    "file": "photos/pdf2_p035_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -301,6 +331,11 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p039_0a.jpg",
     "src": "pdf",
     "label": "박하"
+   },
+   {
+    "file": "photos/pdf2_p051_1.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -364,6 +399,11 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p047_2.jpg",
     "src": "pdf",
     "label": "칡"
+   },
+   {
+    "file": "photos/pdf2_p062_1.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -388,6 +428,16 @@ window.BUILTIN_PHOTOS = {
    },
    {
     "file": "photos/pdf_p051_1.jpg",
+    "src": "pdf",
+    "label": ""
+   },
+   {
+    "file": "photos/pdf2_p068_0.jpg",
+    "src": "pdf",
+    "label": ""
+   },
+   {
+    "file": "photos/pdf2_p070_0.jpg",
     "src": "pdf",
     "label": ""
    }
@@ -421,6 +471,16 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p053_4.jpg",
     "src": "pdf",
     "label": ""
+   },
+   {
+    "file": "photos/pdf2_p074_1.jpg",
+    "src": "pdf",
+    "label": ""
+   },
+   {
+    "file": "photos/pdf2_p076_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -442,6 +502,16 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p055_4.jpg",
     "src": "pdf",
     "label": "순비기나무"
+   },
+   {
+    "file": "photos/pdf2_p084_0.jpg",
+    "src": "pdf",
+    "label": ""
+   },
+   {
+    "file": "photos/pdf2_p086_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -461,6 +531,11 @@ window.BUILTIN_PHOTOS = {
    },
    {
     "file": "photos/pdf_p061_4.jpg",
+    "src": "pdf",
+    "label": ""
+   },
+   {
+    "file": "photos/pdf2_p094_0.jpg",
     "src": "pdf",
     "label": ""
    }
@@ -484,6 +559,11 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p063_2.jpg",
     "src": "pdf",
     "label": "속새"
+   },
+   {
+    "file": "photos/pdf2_p097_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -536,6 +616,11 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p070_3.jpg",
     "src": "pdf",
     "label": "갈대"
+   },
+   {
+    "file": "photos/pdf2_p106_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -583,6 +668,16 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p074_0_c.jpg",
     "src": "pdf",
     "label": "솜대"
+   },
+   {
+    "file": "photos/pdf2_p114_0.jpg",
+    "src": "pdf",
+    "label": ""
+   },
+   {
+    "file": "photos/pdf2_p116_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -615,6 +710,11 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p078_0_c.jpg",
     "src": "pdf",
     "label": "꿀풀"
+   },
+   {
+    "file": "photos/pdf2_p124_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -695,6 +795,11 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p088_0_c.jpg",
     "src": "pdf",
     "label": "황금"
+   },
+   {
+    "file": "photos/pdf2_p134_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -706,7 +811,23 @@ window.BUILTIN_PHOTOS = {
     "uid": "mxgy9j1wqbkqiz"
    }
   ],
-  "plant": []
+  "plant": [
+   {
+    "file": "photos/pdf2_p137_0.jpg",
+    "src": "pdf",
+    "label": ""
+   },
+   {
+    "file": "photos/pdf2_p138_0.jpg",
+    "src": "pdf",
+    "label": ""
+   },
+   {
+    "file": "photos/pdf2_p139_0.jpg",
+    "src": "pdf",
+    "label": ""
+   }
+  ]
  },
  "황백": {
   "herb": [
@@ -716,7 +837,18 @@ window.BUILTIN_PHOTOS = {
     "uid": "mxgyaa5ahzdzl0"
    }
   ],
-  "plant": []
+  "plant": [
+   {
+    "file": "photos/pdf2_p141_0.jpg",
+    "src": "pdf",
+    "label": ""
+   },
+   {
+    "file": "photos/pdf2_p142_0.jpg",
+    "src": "pdf",
+    "label": ""
+   }
+  ]
  },
  "용담초": {
   "herb": [
@@ -726,7 +858,18 @@ window.BUILTIN_PHOTOS = {
     "uid": "mxgyb1bhmra7sk"
    }
   ],
-  "plant": []
+  "plant": [
+   {
+    "file": "photos/pdf2_p144_0.jpg",
+    "src": "pdf",
+    "label": ""
+   },
+   {
+    "file": "photos/pdf2_p145_0.jpg",
+    "src": "pdf",
+    "label": ""
+   }
+  ]
  },
  "고삼": {
   "herb": [
@@ -741,6 +884,11 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p096_0b.jpg",
     "src": "pdf",
     "label": "고삼"
+   },
+   {
+    "file": "photos/pdf2_p147_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -752,7 +900,13 @@ window.BUILTIN_PHOTOS = {
     "uid": "mxgyd9mbrdps0d"
    }
   ],
-  "plant": []
+  "plant": [
+   {
+    "file": "photos/pdf2_p150_0.jpg",
+    "src": "pdf",
+    "label": ""
+   }
+  ]
  },
  "대두황권": {
   "herb": [
@@ -767,6 +921,11 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p100_0.jpg",
     "src": "pdf",
     "label": "콩"
+   },
+   {
+    "file": "photos/pdf2_p152_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -804,6 +963,21 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p111_0_c.jpg",
     "src": "pdf",
     "label": "현삼"
+   },
+   {
+    "file": "photos/pdf2_p167_0.jpg",
+    "src": "pdf",
+    "label": ""
+   },
+   {
+    "file": "photos/pdf2_p168_0.jpg",
+    "src": "pdf",
+    "label": ""
+   },
+   {
+    "file": "photos/pdf2_p169_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -820,6 +994,16 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p113_0_c.jpg",
     "src": "pdf",
     "label": "모란"
+   },
+   {
+    "file": "photos/pdf2_p172_0.jpg",
+    "src": "pdf",
+    "label": ""
+   },
+   {
+    "file": "photos/pdf2_p174_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -836,6 +1020,21 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p119_0_c.jpg",
     "src": "pdf",
     "label": "지치"
+   },
+   {
+    "file": "photos/pdf2_p181_0.jpg",
+    "src": "pdf",
+    "label": ""
+   },
+   {
+    "file": "photos/pdf2_p182_0.jpg",
+    "src": "pdf",
+    "label": ""
+   },
+   {
+    "file": "photos/pdf2_p183_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -884,6 +1083,16 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p130_0.jpg",
     "src": "pdf",
     "label": "진교"
+   },
+   {
+    "file": "photos/pdf2_p193_0.jpg",
+    "src": "pdf",
+    "label": ""
+   },
+   {
+    "file": "photos/pdf2_p194_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -900,6 +1109,11 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p132_0_c.jpg",
     "src": "pdf",
     "label": "엄나무"
+   },
+   {
+    "file": "photos/pdf2_p198_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -930,6 +1144,11 @@ window.BUILTIN_PHOTOS = {
   "plant": [
    {
     "file": "photos/pdf_p140_0.jpg",
+    "src": "pdf",
+    "label": ""
+   },
+   {
+    "file": "photos/pdf2_p208_0.jpg",
     "src": "pdf",
     "label": ""
    }
@@ -964,6 +1183,11 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p150_0.jpg",
     "src": "pdf",
     "label": ""
+   },
+   {
+    "file": "photos/pdf2_p217_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -996,6 +1220,11 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p156_0.jpg",
     "src": "pdf",
     "label": "오갈피나무"
+   },
+   {
+    "file": "photos/pdf2_p224_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -1049,6 +1278,11 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p165_2.jpg",
     "src": "pdf",
     "label": "만주삽주"
+   },
+   {
+    "file": "photos/pdf2_p233_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -1065,6 +1299,16 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p167_0.jpg",
     "src": "pdf",
     "label": "후박"
+   },
+   {
+    "file": "photos/pdf2_p237_0.jpg",
+    "src": "pdf",
+    "label": ""
+   },
+   {
+    "file": "photos/pdf2_p238_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -1123,6 +1367,11 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p175_0.jpg",
     "src": "pdf",
     "label": "백두구"
+   },
+   {
+    "file": "photos/pdf2_p248_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -1139,6 +1388,11 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p177_0.jpg",
     "src": "pdf",
     "label": "초두구"
+   },
+   {
+    "file": "photos/pdf2_p251_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -1155,6 +1409,11 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p179_1.jpg",
     "src": "pdf",
     "label": "초과"
+   },
+   {
+    "file": "photos/pdf2_p254_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -1187,6 +1446,11 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p009_0.jpg",
     "src": "pdf",
     "label": "형개"
+   },
+   {
+    "file": "photos/pdf2_p008_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -1229,6 +1493,16 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p116_0b_c.jpg",
     "src": "pdf",
     "label": "함박꽃"
+   },
+   {
+    "file": "photos/pdf2_p176_0.jpg",
+    "src": "pdf",
+    "label": ""
+   },
+   {
+    "file": "photos/pdf2_p177_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -1318,6 +1592,11 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p134_0a.jpg",
     "src": "pdf",
     "label": ""
+   },
+   {
+    "file": "photos/pdf2_p201_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -1363,6 +1642,11 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p106_0a.jpg",
     "src": "pdf",
     "label": "지황"
+   },
+   {
+    "file": "photos/pdf2_p158_0.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
