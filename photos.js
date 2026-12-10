@@ -1051,6 +1051,11 @@ window.BUILTIN_PHOTOS = {
     "file": "photos/pdf_p123_0a.jpg",
     "src": "pdf",
     "label": "독활"
+   },
+   {
+    "file": "photos/art_214.jpg",
+    "src": "pdf",
+    "label": ""
    }
   ]
  },
@@ -1065,6 +1070,11 @@ window.BUILTIN_PHOTOS = {
   "plant": [
    {
     "file": "photos/pdf_p125_0a.jpg",
+    "src": "pdf",
+    "label": ""
+   },
+   {
+    "file": "photos/art_218.jpg",
     "src": "pdf",
     "label": ""
    }
@@ -1595,6 +1605,11 @@ window.BUILTIN_PHOTOS = {
    },
    {
     "file": "photos/pdf2_p201_0.jpg",
+    "src": "pdf",
+    "label": ""
+   },
+   {
+    "file": "photos/art_233.jpg",
     "src": "pdf",
     "label": ""
    }

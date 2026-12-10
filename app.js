@@ -1112,7 +1112,7 @@ window.addEventListener('resize', setViewportHeight);
 setViewportHeight();
 
 /* ---------------- 시작 ---------------- */
-const APP_VERSION = '1.7.1';
+const APP_VERSION = '1.7.2';
 (async function init() {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   await loadLocalPhotos();
